@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "MD Command Library",
+    "description": "Markdown-defined slash commands (/命令) with a settings page. Chinese command names supported.",
+    "detail": "docs/DETAIL.md"
+  }
+}

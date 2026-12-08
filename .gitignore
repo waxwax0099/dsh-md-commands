@@ -1,0 +1,10 @@
+# 依赖与安装产物
+node_modules/
+package-lock.json
+
+# 调研参考资料（第三方包解包，非本项目交付物）
+.ref/
+
+# 系统/编辑器杂项
+Thumbs.db
+Desktop.ini

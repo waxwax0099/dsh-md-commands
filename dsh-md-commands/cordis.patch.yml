@@ -1,0 +1,3 @@
+- insert:
+    - id: dsh-md-commands
+      name: '@local/dsh-md-commands'

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "MD 命令库",
+    "description": "用 Markdown 定义 /命令，附设置页面；支持中文命令名。",
+    "detail": "docs/DETAIL.md"
+  }
+}
