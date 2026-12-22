@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-md-commands",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Markdown command library for DeepSeek Harness: lower-case ASCII /commands from the settings page or .md/.markdown files, with live file watching.",
   "type": "module",

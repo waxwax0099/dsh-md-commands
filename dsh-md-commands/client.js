@@ -37,6 +37,12 @@ window.__ModuleLoader__.load({
     // the page binds to whichever the describe mirror actually carries.
     const ENTRY_CANDIDATES = ['dsh-md-commands', 'include:dsh-md-commands', '@local/dsh-md-commands'];
 
+    // Stable identity for a command draft row. A Symbol survives the `{ ...command }`
+    // spreads used while editing, but is invisible to JSON — so it can never leak into
+    // what gets saved back to the host config. React keys built from it keep input
+    // focus and in-flight IME composition attached to the right row across add/remove.
+    const ROW_ID = Symbol('dshmdc.rowId');
+
     const MESSAGES = {
       zh: {
         nav: '命令库',
@@ -174,17 +180,22 @@ window.__ModuleLoader__.load({
     }
     function readCommands(value) {
       if (!Array.isArray(value)) return [];
+      let seq = 0;
+      const nextRowId = () => `row-${Date.now().toString(36)}-${(seq += 1).toString(36)}`;
       return value.map((entry) => ({
         name: String(entry?.name ?? ''),
         description: String(entry?.description ?? ''),
         inputHint: String(entry?.inputHint ?? ''),
         content: String(entry?.content ?? ''),
+        [ROW_ID]: nextRowId(),
       }));
     }
 
     function CommandRow({ command, index, onChange, onRemove, tr, disabled }) {
       const patch = (field) => (event) => onChange(index, { ...command, [field]: event.target.value });
-      return h('div', { className: 'dshmdc_command', key: index },
+      // The list key lives on the parent map below; a `key` in this element's own
+      // props object would be ignored by React (and duplicate the same mistake).
+      return h('div', { className: 'dshmdc_command' },
         h('div', { className: 'dshmdc_commandHead' },
           h('label', { className: 'dshmdc_field' },
             h('span', { className: 'dshmdc_label' }, tr('name')),
@@ -262,7 +273,7 @@ window.__ModuleLoader__.load({
       };
       const addCommand = () => setCommands([
         ...commands,
-        { name: '', description: '', inputHint: '', content: '' },
+        { name: '', description: '', inputHint: '', content: '', [ROW_ID]: `row-new-${Date.now().toString(36)}` },
       ]);
       const updateCommand = (index, next) => setCommands(commands.map((entry, i) => (i === index ? next : entry)));
       const removeCommand = (index) => setCommands(commands.filter((_entry, i) => i !== index));
@@ -368,7 +379,9 @@ window.__ModuleLoader__.load({
           commands.length === 0
             ? h('div', { className: 'dshmdc_hint' }, tr('empty'))
             : commands.map((command, index) => h(CommandRow, {
-              key: index,
+              // ?? index is unreachable in practice — every row carries a ROW_ID from
+              // load or add — kept only as a defensive fallback.
+              key: command[ROW_ID] ?? index,
               command,
               index,
               onChange: updateCommand,
