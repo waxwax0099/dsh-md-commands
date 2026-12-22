@@ -41,13 +41,15 @@ window.__ModuleLoader__.load({
       zh: {
         nav: '命令库',
         title: 'MD 命令库',
-        intro: '把常用提示词存成 /命令。可在此处编辑（保存在本插件的配置里），也可以把 Markdown 文件放进命令目录（文件名 = 命令名）。支持中文命令名。',
-        fileHint: 'Markdown 文件：正文即提示词；可选 frontmatter（--- 围栏）设置 description: 与 input-hint:；正文中的 $ARGUMENTS 会被替换为参数，未出现时参数自动追加。新增/删除文件会被自动发现。',
-        chineseHint: '中文命令：输入 “/命令名 参数” 后按回车执行。若输入 “/” 后自动补全菜单未弹出，直接输入完整命令名按回车。',
+        intro: '把常用提示词存成 /命令。可在此处编辑（保存在本插件的配置里），也可以把 Markdown 文件放进命令目录（文件名 = 命令名）。',
+        fileHint: 'Markdown 文件（.md/.markdown）：正文即提示词；可选 frontmatter（--- 围栏）设置 description: 与 input-hint:。$ARGUMENTS 替换为全部参数，$1/$2 替换为第 1/2 个词（引号内算一词）；两者都未出现时参数自动追加。正文改动执行时即生效；新增/删除文件由监听自动发现。',
+        usageHint: '输入 “/命令名 参数” 后按回车执行。若输入 “/” 后自动补全菜单未弹出，直接输入完整命令名按回车。',
         dirTitle: '命令目录',
         dirHint: '留空 = 默认（当前 profile 的 commands 目录）。',
         intervalTitle: '重扫间隔（秒）',
         intervalHint: '0 = 仅依赖文件监听；设置页保存的命令最迟在该间隔后生效。',
+        maxFileTitle: '单文件大小上限（KB）',
+        maxFileHint: '超过上限的 .md/.markdown 文件会被跳过；0 = 不限制。设置页命令不受此限。',
         commandsTitle: '设置在命令库里的命令',
         commandsHint: '此处定义的命令优先于同名的 .md 文件。',
         add: '＋ 新建命令',
@@ -64,7 +66,8 @@ window.__ModuleLoader__.load({
         loadError: '读取设置失败',
         saveError: '保存失败',
         conflict: '配置在别处被修改过，已重新加载最新值，请确认后再保存。',
-        nameInvalid: '命令名不能包含空白、/ \\ : * ? " < > | 或控制字符，不能以 - 开头，不能是 . 或 ..',
+        nameInvalid: '命令名须以小写字母开头，只能使用 a-z、0-9、- 和 _（最长 64 字符）；不支持中文、大写或其他符号。',
+        namePlaceholder: '例如 review、fix-test',
         nameDuplicate: '命令名重复。',
         count: '条命令',
         readOnly: '当前部署不允许写入配置，页面只读。',
@@ -72,13 +75,15 @@ window.__ModuleLoader__.load({
       en: {
         nav: 'Command Library',
         title: 'MD Command Library',
-        intro: 'Save reusable prompts as /commands. Edit them here (stored in the plugin config) or drop Markdown files into the commands directory (file name = command name). Chinese command names work.',
-        fileHint: 'Markdown files: the body is the prompt; optional frontmatter (--- fences) may set description: and input-hint:; $ARGUMENTS is replaced with the arguments, otherwise arguments are appended. Added/removed files are discovered automatically.',
-        chineseHint: 'Chinese commands: type “/命令名 args” and press Enter. If the autocomplete menu does not open after “/”, type the full name and press Enter.',
+        intro: 'Save reusable prompts as /commands. Edit them here (stored in the plugin config) or drop Markdown files (.md/.markdown) into the commands directory — the file name is the command name.',
+        fileHint: 'Markdown files: the body is the prompt; optional frontmatter (--- fences) may set description: and input-hint:. $ARGUMENTS is replaced with all arguments, $1/$2 with the first/second word (quoted segments count as one); when neither appears, arguments are appended. Body edits take effect immediately at invocation; added/removed files are discovered automatically.',
+        usageHint: 'Type “/command-name args” and press Enter. If the autocomplete menu does not open after “/”, type the full name and press Enter.',
         dirTitle: 'Commands directory',
         dirHint: 'Empty = default (the commands directory of the current profile).',
         intervalTitle: 'Rescan interval (seconds)',
         intervalHint: '0 = rely on the file watcher only; commands saved here take effect within this interval.',
+        maxFileTitle: 'Max file size (KB)',
+        maxFileHint: 'Larger .md/.markdown files are skipped; 0 = unlimited. Commands defined in settings are not subject to this limit.',
         commandsTitle: 'Commands defined in settings',
         commandsHint: 'Commands defined here win over same-named files.',
         add: '+ New command',
@@ -95,7 +100,8 @@ window.__ModuleLoader__.load({
         loadError: 'Failed to load settings',
         saveError: 'Failed to save',
         conflict: 'The config changed elsewhere; the latest value was reloaded, please review and save again.',
-        nameInvalid: 'The name must not contain whitespace, / \\ : * ? " < > | or control characters, start with -, or be . / ..',
+        nameInvalid: 'Names must start with a lowercase letter and use only a-z, 0-9, "-" and "_" (max 64 chars); uppercase, Chinese and symbols are not allowed.',
+        namePlaceholder: 'e.g. review, fix-test',
         nameDuplicate: 'Duplicate command name.',
         count: 'commands',
         readOnly: 'This deployment does not allow writing configuration; the page is read-only.',
@@ -141,25 +147,30 @@ window.__ModuleLoader__.load({
       document.head.appendChild(tag);
     }
 
-    // --- command-name rules, mirroring index.js on the host side ---
-    const NAME_BAD = /[\s/\\:*?"<>|\u0000-\u001f\u007f]/u;
-    const NAME_MAX = 64;
+    // --- command-name rules: mirror index.js AND the host registry's own gate
+    // (dsh-commands src/index.ts COMMAND_NAME = /^[a-z][a-z0-9_-]*$/u). The web bundle cannot
+    // import the host module, so this is a deliberate duplicate — keep all three in sync.
+    const NAME_OK = /^[a-z][a-z0-9_-]{0,63}$/u; // {0,63} tail = 64-char cap incl. first char
     function normalizeName(value) {
       let name = String(value ?? '').trim().replace(/^\/+/, '');
       try { name = name.normalize('NFC'); } catch (_noNormalize) { /* keep raw */ }
       return name;
     }
     function isUsableName(value) {
-      const name = normalizeName(value);
-      if (!name || name.length > NAME_MAX) return false;
-      if (name === '.' || name === '..') return false;
-      if (name.startsWith('-')) return false;
-      return !NAME_BAD.test(name);
+      return NAME_OK.test(normalizeName(value));
     }
     function clampInterval(value) {
       const parsed = Math.round(Number(value));
       if (!Number.isFinite(parsed)) return 5;
       return Math.min(86400, Math.max(0, parsed));
+    }
+    const MAX_FILE_KB_DEFAULT = 1024; // Mirrors the index.js Config default.
+    function parseKB(value) {
+      const text = String(value ?? '').trim();
+      if (text === '') return MAX_FILE_KB_DEFAULT;
+      const parsed = Math.floor(Number(text));
+      if (!Number.isFinite(parsed)) return MAX_FILE_KB_DEFAULT;
+      return Math.min(1048576, Math.max(0, parsed)); // Mirrors the Config schema bounds.
     }
     function readCommands(value) {
       if (!Array.isArray(value)) return [];
@@ -180,7 +191,7 @@ window.__ModuleLoader__.load({
             h('input', {
               className: 'dshmdc_input',
               value: command.name,
-              placeholder: index === 0 ? 'translate / 翻译' : '',
+              placeholder: tr('namePlaceholder'),
               disabled,
               onChange: patch('name'),
             }),
@@ -222,6 +233,7 @@ window.__ModuleLoader__.load({
           commands: readCommands(value.commands),
           dir: String(value.commandsDir ?? ''),
           interval: Number.isFinite(Number(value.scanIntervalSeconds)) ? Number(value.scanIntervalSeconds) : 5,
+          maxFileKB: parseKB(value.maxFileSizeKB),
         });
       }, [snap]);
 
@@ -284,6 +296,7 @@ window.__ModuleLoader__.load({
             })) },
             { op: 'set', path: ['commandsDir'], value: String(draft.dir ?? '').trim() },
             { op: 'set', path: ['scanIntervalSeconds'], value: clampInterval(draft.interval) },
+            { op: 'set', path: ['maxFileSizeKB'], value: parseKB(draft.maxFileKB) },
           ]);
           if (accepted) {
             dirty.current = false;
@@ -330,8 +343,21 @@ window.__ModuleLoader__.load({
                 onChange: patchDraft('interval'),
               }),
             ),
+            h('label', { className: 'dshmdc_field' },
+              h('span', { className: 'dshmdc_label' }, tr('maxFileTitle')),
+              h('input', {
+                className: 'dshmdc_input',
+                type: 'number',
+                min: 0,
+                max: 1048576,
+                value: draft.maxFileKB,
+                disabled: readOnly,
+                onChange: patchDraft('maxFileKB'),
+              }),
+            ),
           ),
           h('div', { className: 'dshmdc_hint' }, tr('intervalHint')),
+          h('div', { className: 'dshmdc_hint' }, tr('maxFileHint')),
         ),
         h('div', { className: 'dshmdc_card' },
           h('div', { className: 'dshmdc_cardHead' },
@@ -365,7 +391,7 @@ window.__ModuleLoader__.load({
           ),
         ),
         h('div', { className: 'dshmdc_hint' }, tr('fileHint')),
-        h('div', { className: 'dshmdc_hint' }, tr('chineseHint')),
+        h('div', { className: 'dshmdc_hint' }, tr('usageHint')),
       );
     }
 

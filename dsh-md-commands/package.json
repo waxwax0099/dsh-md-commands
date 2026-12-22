@@ -2,8 +2,11 @@
   "name": "@local/dsh-md-commands",
   "version": "0.1.0",
   "private": true,
-  "description": "Markdown command library for DeepSeek Harness: file-based slash commands plus an in-app settings page; Chinese command names supported.",
+  "description": "Markdown command library for DeepSeek Harness: lower-case ASCII /commands from the settings page or .md/.markdown files, with live file watching.",
   "type": "module",
+  "engines": {
+    "dsh": "^0.3.0-rc.4"
+  },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -22,8 +25,8 @@
     "@deepseek-ai/schemastery": "catalog:"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-commands": ">=0.2.2-rc.5 <0.3.0",
-    "@deepseek-ai/dsh-llm": ">=0.2.2-rc.5 <0.3.0"
+    "@deepseek-ai/dsh-commands": ">=0.3.0-rc.4 <0.4.0",
+    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.4 <0.4.0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh-commands": {
