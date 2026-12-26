@@ -1,8 +1,8 @@
 {
   "name": "@local/dsh-md-commands",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "Markdown command library for DeepSeek Harness: lower-case ASCII /commands from the settings page or .md/.markdown files, with live file watching.",
+  "description": "Markdown command library for DeepSeek Harness: lower-case ASCII /commands from the settings page, global profile commands dir, or project .dsh/commands, with live file watching.",
   "type": "module",
   "engines": {
     "dsh": "^0.3.0-rc.4"
@@ -26,13 +26,21 @@
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-commands": ">=0.3.0-rc.4 <0.4.0",
-    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.4 <0.4.0"
+    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.4 <0.4.0",
+    "@deepseek-ai/dsh-agent": ">=0.3.0-rc.4 <0.4.0",
+    "@deepseek-ai/dsh-working-directory": ">=0.3.0-rc.4 <0.4.0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh-commands": {
       "optional": true
     },
     "@deepseek-ai/dsh-llm": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-agent": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-working-directory": {
       "optional": true
     }
   },

@@ -1,6 +1,6 @@
 # dsh-md-commands 使用说明
 
-把常用提示词存成斜杠命令（`/命令名`）。命令有两个来源：**设置页**（存在插件配置里，优先）和**命令目录里的 Markdown 文件**（文件名 = 命令名）。所有字段都是 volatile：设置页保存后立即生效，无需重启插件。
+把常用提示词存成斜杠命令（`/命令名`）。命令有三个来源：**设置页**（存在插件配置里，优先）、**全局命令目录里的 Markdown 文件**（文件名 = 命令名）和**项目命令目录里的 Markdown 文件**（仅该项目会话可见，覆盖同名全局命令）。所有字段都是 volatile：设置页保存后立即生效，无需重启插件。
 
 ## 安装与启用
 
@@ -34,6 +34,22 @@ $ARGUMENTS
 - 单个文件超过 `maxFileSizeKB`（默认 1024 KB）会被跳过并记录日志；设为 `0` 不限制。执行时同样受该上限约束。
 - 内容为空（含只有 frontmatter）的文件不会注册，避免注入空消息。
 
+## 项目命令
+
+在项目仓库里放 `.dsh/commands/*.md`（默认目录，可配置），该项目的会话就能直接用这些 `/命令`，无需改用户级配置：
+
+```
+<项目根>/.dsh/commands/review.md      →  /review
+<项目根>/.dsh/commands/fix-test.md    →  /fix-test
+```
+
+- **项目根**：该会话的工作目录（session cwd）；若工作目录是子目录，会向上查找最近的 `.git` 标记（含 `.git` 文件），找不到则回退为工作目录本身。这与宿主发现 `AGENTS.md`、`.dsh/skills` 的规则一致。
+- **作用域**：项目命令注册在该 Agent 自己的命令层里（`agent.ctx.commands`），只对该项目的会话和其子代理可见；同名时**项目命令覆盖全局命令**（设置页与全局目录的命令仍对其他项目生效）。
+- **不会自动创建目录**：项目下没有 `.dsh/commands` 时安静跳过，不会在仓库里制造文件。
+- 项目目录没有设置页命令，只读 Markdown 文件；同样受 `maxFileSizeKB` 限制，正文同样在每次执行时重读。前端设置卡片只展示/编辑全局命令。
+- 文件监听覆盖已存在的项目目录；会话工作目录变化（`workspace-root/change`）时会重新解析并替换该会话的项目命令。
+- 非本地执行宿主的会话（`workingDirectory.host()` 非空）会跳过项目命令并打印一次提示。
+
 ## 参数占位符
 
 | 写法 | 含义 |
@@ -52,19 +68,25 @@ $ARGUMENTS
 | 键 | 默认 | 说明 |
 | --- | --- | --- |
 | `commands` | `[]` | 设置页定义的命令列表（优先于文件） |
-| `commandsDir` | 空 | 命令目录；留空 = `DSH_PROFILE_DIR/commands`，环境变量缺失时回退 `DSH_HOME`（或 `~/.dsh`）下 `profiles/default/commands` |
+| `commandsDir` | 空 | 全局命令目录；留空 = `DSH_PROFILE_DIR/commands`，环境变量缺失时回退 `DSH_HOME`（或 `~/.dsh`）下 `profiles/default/commands` |
+| `projectCommandsDir` | `.dsh/commands` | 项目命令目录，相对项目根解析；留空 = 禁用项目命令 |
 | `scanIntervalSeconds` | `5` | 重扫间隔秒数；`0` = 只依赖文件监听（不再周期重扫） |
 | `maxFileSizeKB` | `1024` | 单个 Markdown 文件大小上限（KB）；`0` = 不限制 |
 
-插件激活时会打印一行日志：`[dsh-md-commands] 命令目录 <路径>…；本轮发现 N 个 Markdown 文件`。若提示"未设置 DSH_PROFILE_DIR，已回退到默认 profile"，说明扫描的不是当前 profile 的目录——请在 `commandsDir` 里显式填写。
+插件激活时会打印一行日志：`[dsh-md-commands] 命令目录 <路径>…；本轮发现 N 个 Markdown 文件；项目命令目录 .dsh/commands…`。若提示"未设置 DSH_PROFILE_DIR，已回退到默认 profile"，说明扫描的不是当前 profile 的目录——请在 `commandsDir` 里显式填写。
 
 ## 已知限制
 
 - 不支持子目录嵌套，只扫命令目录第一层。
+- 项目命令目录按本地文件系统读取；非本地执行宿主（远程/容器）的会话暂不支持。
 - 与内置命令撞名时注册失败：同一内容只告警一次（不重试、不刷屏），改名或改内容后会重新尝试并再次提示。
 - 文件命令执行时若文件已被删除/超限，返回友好的错误文本而不是静默注入。
 
 ## 变更记录
+
+### 0.3.0（2026-12-26）
+
+- **项目命令**：支持从 `<项目根>/.dsh/commands` 读取 Markdown 命令，按 Agent 作用域注册（仅该项目会话可见，同名覆盖全局命令）；新增配置项 `projectCommandsDir`（留空禁用）与设置页输入框；会话工作目录变化、Agent 销毁时自动同步/清理，并监听已存在的项目目录。
 
 ### 0.2.0（2026-12-22）
 

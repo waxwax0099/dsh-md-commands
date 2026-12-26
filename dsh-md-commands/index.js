@@ -18,7 +18,15 @@ import z from '@deepseek-ai/schemastery';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 
 export const name = 'dsh-md-commands';
-export const inject = ['commands'];
+export const inject = ['commands', 'agents', 'workingDirectory'];
+
+// Project-scoped command directory, resolved relative to the project root of
+// each Agent's session. A project root is the session's working directory, or
+// the nearest ancestor that carries a `.git` marker (the same convention the
+// host's instruction-file discovery uses). An empty value disables project
+// command discovery.
+const DEFAULT_PROJECT_COMMANDS_DIR = '.dsh/commands';
+const PROJECT_ROOT_MARKERS = ['.git'];
 
 // All fields are volatile so the settings page can edit them live; the values
 // are read through cells (see field()) at use time, never snapshotted.
@@ -35,6 +43,7 @@ export const Config = z.object({
     .default([])
     .volatile(),
   commandsDir: z.string().default('').volatile(),
+  projectCommandsDir: z.string().default(DEFAULT_PROJECT_COMMANDS_DIR).volatile(),
   scanIntervalSeconds: z.number().min(0).max(86400).default(5).volatile(),
   // Per-file size budget for discovered Markdown files; 0 disables the limit.
   maxFileSizeKB: z.number().min(0).max(1048576).default(1024).volatile(),
@@ -62,11 +71,35 @@ function isUsableName(name) {
   return typeof name === 'string' && NAME_OK.test(name);
 }
 
-function defaultCommandsDir() {
+function defaultCommandsDir(ctx) {
+  // The host exposes the active profile as the `profileContext` service; the
+  // DSH_PROFILE_DIR env var is only injected into child shells, not the host
+  // process itself. Prefer the live service so a non-default profile (e.g.
+  // `web`) reads its own commands directory instead of profiles/default.
   const profileDir =
+    ctx?.get?.('profileContext')?.dir ??
     process.env.DSH_PROFILE_DIR ??
     path.join(process.env.DSH_HOME ?? path.join(os.homedir(), '.dsh'), 'profiles', 'default');
   return path.join(profileDir, 'commands');
+}
+
+// Nearest ancestor of `startDir` carrying a project marker (`.git`), else the
+// directory itself. Mirrors the host's AGENTS.md project-root convention.
+function findProjectRoot(startDir) {
+  const start = path.resolve(startDir);
+  let dir = start;
+  for (;;) {
+    for (const marker of PROJECT_ROOT_MARKERS) {
+      try {
+        if (fs.existsSync(path.join(dir, marker))) return dir;
+      } catch {
+        /* unreadable ancestor; keep climbing */
+      }
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) return start;
+    dir = parent;
+  }
 }
 
 function parseMarkdownCommand(text) {
@@ -125,7 +158,7 @@ export function apply(ctx, rawConfig) {
   const field = (value) => (value && typeof value.get === 'function' ? value.get() : value);
   const commandsDir = () => {
     const raw = String(field(config.commandsDir) ?? '').trim();
-    return raw ? path.resolve(raw) : defaultCommandsDir();
+    return raw ? path.resolve(raw) : defaultCommandsDir(ctx);
   };
   const scanSeconds = () => {
     const n = Number(field(config.scanIntervalSeconds));
@@ -162,10 +195,7 @@ export function apply(ctx, rawConfig) {
   // File commands registered by the most recent collectDesired() pass (startup log line).
   let fileCommandCount = 0;
 
-  function collectDesired() {
-    /** @type {Map<string, { name: string, description: string, inputHint: string, body?: string, file?: { path: string }, source: string }>} */
-    const desired = new Map();
-    fileCommandCount = 0;
+  function collectSettings(desired) {
     for (const entry of commandEntries()) {
       const name = normalizeName(entry?.name);
       if (!isUsableName(name)) {
@@ -189,33 +219,42 @@ export function apply(ctx, rawConfig) {
         source: 'settings',
       });
     }
-    const dir = commandsDir();
+  }
+
+  // Adds the Markdown commands of one directory to `desired`. With
+  // `skipExisting` the map is pre-seeded (global: settings win over files);
+  // otherwise same-named files in one directory keep the first one.
+  function collectDir(dir, desired, { quietMissing = false, skipExisting = false } = {}) {
     const limitBytes = maxFileBytes();
     let entries = [];
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
     } catch (error) {
-      warnOnce(`无法读取命令目录 ${dir}：${error?.message ?? error}`);
-      entries = [];
+      if (!(quietMissing && error?.code === 'ENOENT')) {
+        warnOnce(`无法读取命令目录 ${dir}：${error?.message ?? error}`);
+      }
+      return 0;
     }
+    let count = 0;
     for (const ent of entries) {
       if (!ent.isFile() || !FILE_RE.test(ent.name)) continue;
       const name = normalizeName(ent.name.replace(FILE_RE, ''));
       // Name/size filters run before any file content is read.
       if (!isUsableName(name)) {
-        warnOnce(`跳过无效文件名 ${ent.name}（需匹配 [a-z][a-z0-9_-]*，小写字母开头）`);
-        continue;
-      }
-      if (desired.has(name)) {
-        warnOnce(`命令 /${name} 已在设置页定义，忽略文件 ${ent.name}`);
+        warnOnce(`跳过无效文件名 ${path.join(dir, ent.name)}（需匹配 [a-z][a-z0-9_-]*，小写字母开头）`);
         continue;
       }
       const file = path.join(dir, ent.name);
+      if (desired.has(name)) {
+        if (skipExisting) warnOnce(`命令 /${name} 已在设置页定义，忽略文件 ${file}`);
+        else warnOnce(`命令 /${name} 在目录 ${dir} 中重复，忽略文件 ${ent.name}`);
+        continue;
+      }
       let text;
       try {
         const stat = fs.statSync(file);
         if (limitBytes > 0 && stat.size > limitBytes) {
-          warnOnce(`文件 ${ent.name} 为 ${stat.size} 字节，超过单文件上限（${Math.floor(limitBytes / 1024)}KB），已跳过`);
+          warnOnce(`文件 ${file} 为 ${stat.size} 字节，超过单文件上限（${Math.floor(limitBytes / 1024)}KB），已跳过`);
           continue;
         }
         text = fs.readFileSync(file, 'utf8');
@@ -225,7 +264,7 @@ export function apply(ctx, rawConfig) {
       }
       const parsed = parseMarkdownCommand(text);
       if (!parsed.body.trim()) {
-        warnOnce(`文件命令 /${name}（${ent.name}）内容为空，未注册`);
+        warnOnce(`文件命令 /${name}（${file}）内容为空，未注册`);
         continue;
       }
       // The body is re-read at invocation time, so it is deliberately NOT part
@@ -237,12 +276,26 @@ export function apply(ctx, rawConfig) {
         file: { path: file },
         source: `file:${ent.name}`,
       });
-      fileCommandCount += 1;
+      count += 1;
     }
+    return count;
+  }
+
+  function collectDesired() {
+    /** @type {Map<string, { name: string, description: string, inputHint: string, body?: string, file?: { path: string }, source: string }>} */
+    const desired = new Map();
+    collectSettings(desired);
+    fileCommandCount = collectDir(commandsDir(), desired, { skipExisting: true });
     return desired;
   }
 
-  function registerCommand(command) {
+  function collectProjectDesired(dir) {
+    const desired = new Map();
+    collectDir(dir, desired, { quietMissing: true });
+    return desired;
+  }
+
+  function registerCommand(command, scopeCtx) {
     const definition = {
       name: command.name,
       description: command.description || `Markdown 命令（${command.source}）`,
@@ -290,19 +343,22 @@ export function apply(ctx, rawConfig) {
         }
       },
     };
-    return ctx.commands.register(definition);
+    return scopeCtx.commands.register(definition);
   }
 
-  function rescan() {
-    const desired = collectDesired();
-    for (const [name, entry] of live) {
+  function disposeEntry(entry) {
+    try {
+      entry.dispose();
+    } catch {
+      /* already disposed */
+    }
+  }
+
+  function reconcile(liveMap, failures, desired, scopeCtx) {
+    for (const [name, entry] of liveMap) {
       if (!desired.has(name)) {
-        try {
-          entry.dispose();
-        } catch {
-          /* already disposed */
-        }
-        live.delete(name);
+        disposeEntry(entry);
+        liveMap.delete(name);
       }
     }
     for (const [name, command] of desired) {
@@ -314,32 +370,148 @@ export function apply(ctx, rawConfig) {
           ? [command.description, command.inputHint, command.file.path]
           : [command.description, command.inputHint, command.body],
       );
-      const prev = live.get(name);
+      const prev = liveMap.get(name);
       if (prev && prev.sig === sig) continue;
       if (prev) {
-        try {
-          prev.dispose();
-        } catch {
-          /* already disposed */
-        }
-        live.delete(name);
+        disposeEntry(prev);
+        liveMap.delete(name);
       }
       try {
-        const dispose = registerCommand(command);
-        live.set(name, { dispose, sig });
-        failedSigs.delete(name);
+        const dispose = registerCommand(command, scopeCtx);
+        liveMap.set(name, { dispose, sig });
+        failures.delete(name);
       } catch (error) {
-        if (failedSigs.get(name) !== sig) {
-          failedSigs.set(name, sig);
-          console.warn(`[dsh-md-commands] 注册命令 /${name} 失败：${error?.message ?? error}`);
+        if (failures.get(name) !== sig) {
+          failures.set(name, sig);
+          console.warn(
+            `[dsh-md-commands] 注册命令 /${name}（${command.file?.path ?? command.source}）失败：${error?.message ?? error}`,
+          );
         }
       }
     }
     // Forget failure records for commands that are no longer desired.
-    for (const name of [...failedSigs.keys()]) {
-      if (!desired.has(name)) failedSigs.delete(name);
+    for (const name of [...failures.keys()]) {
+      if (!desired.has(name)) failures.delete(name);
     }
   }
+
+  function rescan() {
+    reconcile(live, failedSigs, collectDesired(), ctx);
+  }
+
+  // ---- project-scoped commands -------------------------------------------------
+  // Each Agent gets its own registration layer (agent.ctx.commands), so project
+  // commands are visible only to sessions of that project and automatically
+  // override same-named global commands. Nothing is created on disk: a project
+  // directory that does not exist simply contributes no commands.
+
+  /** @type {Map<object, { entries: Map<string, { dispose: () => void, sig: string }>, failedSigs: Map<string, string>, dir: string | null }>} */
+  const projectStates = new Map();
+  /** @type {Map<string, import('node:fs').FSWatcher>} */
+  const projectWatchers = new Map();
+  let projectDebounce = null;
+
+  function projectCommandsDirSetting() {
+    const value = field(config.projectCommandsDir);
+    return value === undefined ? DEFAULT_PROJECT_COMMANDS_DIR : String(value ?? '').trim();
+  }
+
+  function projectDirFor(agent, overrideCwd) {
+    const raw = projectCommandsDirSetting();
+    if (!raw) return null;
+    try {
+      if (ctx.workingDirectory.host(agent.session)) {
+        warnOnce(`会话 ${agent.session.id} 位于非本地执行宿主，跳过项目命令目录`);
+        return null;
+      }
+      const cwd = overrideCwd ?? ctx.workingDirectory.get(agent.session);
+      return path.resolve(findProjectRoot(cwd), raw);
+    } catch (error) {
+      warnOnce(`无法解析项目命令目录：${error?.message ?? error}`);
+      return null;
+    }
+  }
+
+  function rescanProject(agent, overrideCwd) {
+    const state = projectStates.get(agent);
+    if (!state) return;
+    const dir = projectDirFor(agent, overrideCwd);
+    state.dir = dir;
+    if (dir === null) {
+      for (const entry of state.entries.values()) disposeEntry(entry);
+      state.entries.clear();
+      state.failedSigs.clear();
+      return;
+    }
+    reconcile(state.entries, state.failedSigs, collectProjectDesired(dir), agent.ctx);
+  }
+
+  function disposeProject(agent) {
+    const state = projectStates.get(agent);
+    if (!state) return;
+    for (const entry of state.entries.values()) disposeEntry(entry);
+    projectStates.delete(agent);
+  }
+
+  function updateProjectWatchers() {
+    const active = new Set();
+    for (const state of projectStates.values()) {
+      if (state.dir) active.add(state.dir);
+    }
+    for (const [dir, w] of projectWatchers) {
+      if (active.has(dir)) continue;
+      try {
+        w.close();
+      } catch {
+        /* ignore */
+      }
+      projectWatchers.delete(dir);
+    }
+    for (const dir of active) {
+      if (projectWatchers.has(dir)) continue;
+      try {
+        if (!fs.existsSync(dir)) continue;
+        projectWatchers.set(dir, fs.watch(dir, scheduleProjectRescan));
+      } catch {
+        /* watch unavailable; the interval scan still covers it */
+      }
+    }
+  }
+
+  function scheduleProjectRescan() {
+    if (projectDebounce) return;
+    projectDebounce = setTimeout(() => {
+      projectDebounce = null;
+      try {
+        syncProjectAgents();
+      } catch (error) {
+        console.warn(`[dsh-md-commands] 项目命令重扫失败：${error?.message ?? error}`);
+      }
+    }, 300);
+    if (typeof projectDebounce?.unref === 'function') projectDebounce.unref();
+  }
+
+  function syncProjectAgents() {
+    let agents = [];
+    try {
+      agents = ctx.agents.list() ?? [];
+    } catch {
+      return;
+    }
+    const liveAgents = new Set(agents);
+    for (const agent of agents) {
+      if (!projectStates.has(agent)) {
+        projectStates.set(agent, { entries: new Map(), failedSigs: new Map(), dir: null });
+      }
+    }
+    for (const agent of [...projectStates.keys()]) {
+      if (!liveAgents.has(agent)) disposeProject(agent);
+    }
+    for (const agent of agents) rescanProject(agent);
+    updateProjectWatchers();
+  }
+
+  // ---- watchers and scheduling -------------------------------------------------
 
   let tick = null;
   let watcher = null;
@@ -393,6 +565,7 @@ export function apply(ctx, rawConfig) {
       try {
         ensureWatch();
         if (seconds > 0) rescan();
+        syncProjectAgents();
       } catch (error) {
         console.warn(`[dsh-md-commands] 重扫失败：${error?.message ?? error}`);
       }
@@ -403,19 +576,51 @@ export function apply(ctx, rawConfig) {
 
   rescan();
   ensureWatch();
+  ctx.on('agent/created', ({ agent }) => {
+    if (!agent) return;
+    if (!projectStates.has(agent)) {
+      projectStates.set(agent, { entries: new Map(), failedSigs: new Map(), dir: null });
+    }
+    rescanProject(agent);
+    updateProjectWatchers();
+  });
+  ctx.on('agent/disposed', ({ agent }) => {
+    if (agent) disposeProject(agent);
+    updateProjectWatchers();
+  });
+  ctx.on('session/event', (session, event) => {
+    if (event?.type !== 'workspace-root/change') return;
+    let agent;
+    try {
+      agent = ctx.agents.get(session.id);
+    } catch {
+      agent = undefined;
+    }
+    if (!agent) return;
+    if (!projectStates.has(agent)) {
+      projectStates.set(agent, { entries: new Map(), failedSigs: new Map(), dir: null });
+    }
+    rescanProject(agent, event.data?.cwd);
+    updateProjectWatchers();
+  });
+  syncProjectAgents();
   // One observability line per activation: which directory was resolved, whether
   // DSH_PROFILE_DIR was available (the fallback silently points at profiles/default),
   // and how many Markdown files were discovered.
+  const projectSetting = projectCommandsDirSetting();
+  const profileDir = ctx?.get?.('profileContext')?.dir;
   console.log(
     `[dsh-md-commands] 命令目录 ${commandsDir()}` +
-      `${process.env.DSH_PROFILE_DIR ? '' : '（未设置 DSH_PROFILE_DIR，已回退到默认 profile）'}` +
-      `；本轮发现 ${fileCommandCount} 个 Markdown 文件`,
+      `${profileDir || process.env.DSH_PROFILE_DIR ? '' : '（未取得 profile 目录，已回退到默认 profile）'}` +
+      `；本轮发现 ${fileCommandCount} 个 Markdown 文件` +
+      `；项目命令${projectSetting ? `目录 ${projectSetting}（按会话工作目录/最近 .git 根解析）` : '已禁用'}`,
   );
   schedule();
 
   return () => {
     if (tick) clearTimeout(tick);
     if (debounce) clearTimeout(debounce);
+    if (projectDebounce) clearTimeout(projectDebounce);
     if (watcher) {
       try {
         watcher.close();
@@ -423,12 +628,20 @@ export function apply(ctx, rawConfig) {
         /* ignore */
       }
     }
-    for (const entry of live.values()) {
+    for (const w of projectWatchers.values()) {
       try {
-        entry.dispose();
+        w.close();
       } catch {
         /* ignore */
       }
+    }
+    projectWatchers.clear();
+    for (const state of projectStates.values()) {
+      for (const entry of state.entries.values()) disposeEntry(entry);
+    }
+    projectStates.clear();
+    for (const entry of live.values()) {
+      disposeEntry(entry);
     }
     live.clear();
   };

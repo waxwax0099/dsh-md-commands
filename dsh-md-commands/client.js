@@ -52,6 +52,8 @@ window.__ModuleLoader__.load({
         usageHint: '输入 “/命令名 参数” 后按回车执行。若输入 “/” 后自动补全菜单未弹出，直接输入完整命令名按回车。',
         dirTitle: '命令目录',
         dirHint: '留空 = 默认（当前 profile 的 commands 目录）。',
+        projectDirTitle: '项目命令目录',
+        projectDirHint: '相对项目根（会话工作目录向上查找 .git，找不到时为工作目录）。默认 .dsh/commands；留空 = 禁用项目命令。项目命令仅在该项目的会话中可见，并覆盖同名全局命令。',
         intervalTitle: '重扫间隔（秒）',
         intervalHint: '0 = 仅依赖文件监听；设置页保存的命令最迟在该间隔后生效。',
         maxFileTitle: '单文件大小上限（KB）',
@@ -86,6 +88,8 @@ window.__ModuleLoader__.load({
         usageHint: 'Type “/command-name args” and press Enter. If the autocomplete menu does not open after “/”, type the full name and press Enter.',
         dirTitle: 'Commands directory',
         dirHint: 'Empty = default (the commands directory of the current profile).',
+        projectDirTitle: 'Project commands directory',
+        projectDirHint: 'Relative to the project root (the session working directory, or its nearest ancestor with .git). Default .dsh/commands; empty disables project commands. Project commands are visible only in sessions of that project and override same-named global commands.',
         intervalTitle: 'Rescan interval (seconds)',
         intervalHint: '0 = rely on the file watcher only; commands saved here take effect within this interval.',
         maxFileTitle: 'Max file size (KB)',
@@ -171,6 +175,7 @@ window.__ModuleLoader__.load({
       return Math.min(86400, Math.max(0, parsed));
     }
     const MAX_FILE_KB_DEFAULT = 1024; // Mirrors the index.js Config default.
+    const PROJECT_DIR_DEFAULT = '.dsh/commands'; // Mirrors the index.js Config default.
     function parseKB(value) {
       const text = String(value ?? '').trim();
       if (text === '') return MAX_FILE_KB_DEFAULT;
@@ -243,6 +248,7 @@ window.__ModuleLoader__.load({
         setDraft({
           commands: readCommands(value.commands),
           dir: String(value.commandsDir ?? ''),
+          projectDir: value.projectCommandsDir === undefined ? PROJECT_DIR_DEFAULT : String(value.projectCommandsDir ?? ''),
           interval: Number.isFinite(Number(value.scanIntervalSeconds)) ? Number(value.scanIntervalSeconds) : 5,
           maxFileKB: parseKB(value.maxFileSizeKB),
         });
@@ -306,6 +312,7 @@ window.__ModuleLoader__.load({
               content: String(command.content ?? ''),
             })) },
             { op: 'set', path: ['commandsDir'], value: String(draft.dir ?? '').trim() },
+            { op: 'set', path: ['projectCommandsDir'], value: String(draft.projectDir ?? '').trim() },
             { op: 'set', path: ['scanIntervalSeconds'], value: clampInterval(draft.interval) },
             { op: 'set', path: ['maxFileSizeKB'], value: parseKB(draft.maxFileKB) },
           ]);
@@ -369,6 +376,19 @@ window.__ModuleLoader__.load({
           ),
           h('div', { className: 'dshmdc_hint' }, tr('intervalHint')),
           h('div', { className: 'dshmdc_hint' }, tr('maxFileHint')),
+          h('div', { className: 'dshmdc_row' },
+            h('label', { className: 'dshmdc_field' },
+              h('span', { className: 'dshmdc_label' }, tr('projectDirTitle')),
+              h('input', {
+                className: 'dshmdc_input',
+                value: draft.projectDir,
+                placeholder: PROJECT_DIR_DEFAULT,
+                disabled: readOnly,
+                onChange: patchDraft('projectDir'),
+              }),
+            ),
+          ),
+          h('div', { className: 'dshmdc_hint' }, tr('projectDirHint')),
         ),
         h('div', { className: 'dshmdc_card' },
           h('div', { className: 'dshmdc_cardHead' },
