@@ -7,6 +7,9 @@
 // - Command names must satisfy the host registry rule /^[a-z][a-z0-9_-]*$/ (dsh-commands'
 //   COMMAND_NAME): anything else could never be registered nor typed into the slash menu, so it is
 //   skipped here with a one-time warning instead of failing registration on every scan cycle.
+// - Profiles that never saved the `commands` field start from the preset
+//   commands (PRESET_COMMANDS) via the schema default; once the list is edited
+//   or cleared on the settings page, that explicit list takes over permanently.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -28,6 +31,22 @@ export const inject = ['commands', 'agents', 'workingDirectory'];
 const DEFAULT_PROJECT_COMMANDS_DIR = '.dsh/commands';
 const PROJECT_ROOT_MARKERS = ['.git'];
 
+// Preset command for profiles that have never saved the `commands` field: the
+// schema default below resolves to this list (same resolveConfig path as the
+// host). Any settings-page save persists the explicit array into
+// cordis.patch.yml, and from then on the default no longer applies — removing
+// the preset from the saved list does not bring it back. Field values mirror
+// the previously stored /requirement command verbatim (three content lines,
+// half-width comma, trailing '!').
+const PRESET_COMMANDS = [
+  {
+    name: 'requirement',
+    description: '先理解这次需求等待用户回复后再继续',
+    inputHint: '用户需求内容',
+    content: '{{input}}\n_________\n先理解这次需求,等待用户回复后再继续!',
+  },
+];
+
 // All fields are volatile so the settings page can edit them live; the values
 // are read through cells (see field()) at use time, never snapshotted.
 export const Config = z.object({
@@ -43,7 +62,7 @@ export const Config = z.object({
         content: z.string().default(''),
       }),
     )
-    .default([])
+    .default(PRESET_COMMANDS)
     .volatile(),
   commandsDir: z.string().default('').volatile(),
   projectCommandsDir: z.string().default(DEFAULT_PROJECT_COMMANDS_DIR).volatile(),

@@ -78,7 +78,7 @@ $ARGUMENTS
 
 | 键 | 默认 | 说明 |
 | --- | --- | --- |
-| `commands` | `[]` | 设置页定义的命令列表（优先于文件） |
+| `commands` | 预置 `requirement` 一条 | 设置页定义的命令列表（优先于文件）。默认值仅对从未保存过该字段的 profile 生效；设置页一经编辑或清空，显式列表永久接管——预置条目与自建命令同地位、可编辑可删除、删除不复活 |
 | `commandsDir` | 空 | 全局命令目录；留空 = `DSH_PROFILE_DIR/commands`，环境变量缺失时回退 `DSH_HOME`（或 `~/.dsh`）下 `profiles/default/commands` |
 | `projectCommandsDir` | `.dsh/commands` | 项目命令目录，相对项目根解析；留空 = 禁用项目命令 |
 | `scanIntervalSeconds` | `5` | 重扫间隔秒数；`0` = 只依赖文件监听（不再周期重扫） |
@@ -95,6 +95,10 @@ $ARGUMENTS
 - 文件命令执行时若文件已被删除/超限，返回友好的错误文本而不是静默注入。
 
 ## 变更记录
+
+### 0.3.6（2026-12-27）
+
+- **预置 requirement 命令**：`commands` 的 schema 默认值由 `[]` 改为 `PRESET_COMMANDS`（`/requirement`，字段与此前存储值逐字符一致）。仅对从未保存过 `commands` 的 profile 生效，首次设置页保存后显式列表永久接管；预置与用户自建命令同地位同呈现，可删除且不复活。不做开关，`/translate` 不预置。
 
 ### 0.3.3（2026-12-26）
 
