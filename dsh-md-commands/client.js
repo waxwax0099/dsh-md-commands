@@ -42,13 +42,19 @@ window.__ModuleLoader__.load({
     // what gets saved back to the host config. React keys built from it keep input
     // focus and in-flight IME composition attached to the right row across add/remove.
     const ROW_ID = Symbol('dshmdc.rowId');
+    // Stable identity for the COMMAND management page opened from the sidebar
+    // entry. The key is shared by the main-area page and the sidebar entry.
+    const PANEL_ID = 'md-commands';
+    // Sits right after "记忆系统" (mnemon, order 30) and before "更多".
+    const SIDEBAR_ORDER = 40;
 
     const MESSAGES = {
       zh: {
         nav: '命令库',
         title: 'MD 命令库',
         intro: '把常用提示词存成 /命令。可在此处编辑（保存在本插件的配置里），也可以把 Markdown 文件放进命令目录（文件名 = 命令名）。',
-        fileHint: 'Markdown 文件（.md/.markdown）：正文即提示词；可选 frontmatter（--- 围栏）设置 description: 与 input-hint:。$ARGUMENTS 替换为全部参数，$1/$2 替换为第 1/2 个词（引号内算一词）；两者都未出现时参数自动追加。正文改动执行时即生效；新增/删除文件由监听自动发现。',
+        fileHint: 'Markdown 文件（.md/.markdown）：正文即提示词；可选 frontmatter（--- 围栏）设置 description: 与 input-hint:。正文改动执行时即生效；新增/删除文件由监听自动发现。',
+        paramHint: '参数写法：{{input}} = 整段剩余输入；{{名称}} = 从 key=value 参数取值（/命令 lang=zh 你好 → {{lang}} 为 zh，剩余文字归 {{input}}；含空格的值用引号：key="a b"）；{{名称|默认值}} = 未提供时用默认值；\\{{名称}} = 原样输出花括号。正文写了命名 {{参数}} 时输入先按 key=value 提取（此时 $ 系列也读取提取后的剩余输入）；只写 {{input}} 或不写占位符时输入保持原文。$ARGUMENTS（整段输入）与 $1/$2（第 1/2 个词，引号内算一词）继续可用；正文没有任何输入槽时，剩余输入自动追加到末尾。',
         usageHint: '输入 “/命令名 参数” 后按回车执行。若输入 “/” 后自动补全菜单未弹出，直接输入完整命令名按回车。',
         dirTitle: '命令目录',
         dirHint: '留空 = 默认（当前 profile 的 commands 目录）。',
@@ -66,6 +72,7 @@ window.__ModuleLoader__.load({
         description: '描述',
         inputHintLabel: '参数提示',
         content: '内容（提示词）',
+        contentPlaceholder: '提示词正文，可使用 {{input}}、{{名称|默认值}}、$ARGUMENTS、$1 等占位符',
         remove: '删除',
         save: '保存',
         saved: '已保存，命令随即生效。',
@@ -79,12 +86,20 @@ window.__ModuleLoader__.load({
         nameDuplicate: '命令名重复。',
         count: '条命令',
         readOnly: '当前部署不允许写入配置，页面只读。',
+        sidebarTitle: '侧栏入口',
+        sidebarHint: '开启后，左侧栏导航显示「COMMAND 管理」入口（位于「记忆系统」之后）。点击入口在主区域打开命令管理面板；开关即时生效。',
+        sidebarOn: '已显示',
+        sidebarOff: '已隐藏',
+        sidebarError: '切换侧栏入口失败',
+        sidebarLabel: 'COMMAND 管理',
+        panelTitle: 'COMMAND 管理',
       },
       en: {
         nav: 'Command Library',
         title: 'MD Command Library',
         intro: 'Save reusable prompts as /commands. Edit them here (stored in the plugin config) or drop Markdown files (.md/.markdown) into the commands directory — the file name is the command name.',
-        fileHint: 'Markdown files: the body is the prompt; optional frontmatter (--- fences) may set description: and input-hint:. $ARGUMENTS is replaced with all arguments, $1/$2 with the first/second word (quoted segments count as one); when neither appears, arguments are appended. Body edits take effect immediately at invocation; added/removed files are discovered automatically.',
+        fileHint: 'Markdown files: the body is the prompt; optional frontmatter (--- fences) may set description: and input-hint:. Body edits take effect immediately at invocation; added/removed files are discovered automatically.',
+        paramHint: 'Parameters: {{input}} = the whole remaining input; {{name}} = value of a key=value token (/cmd lang=zh hello → {{lang}} is zh, the rest goes to {{input}}; quote values containing spaces: key="a b"); {{name|default}} uses the default when missing; \\{{name}} stays literal. Once the body declares any named {{param}}, the input is parsed as key=value pairs first (the $ family then reads the extracted remainder too); with only {{input}} or no placeholder the input stays verbatim. $ARGUMENTS (whole input) and $1/$2 (first/second word, quoted segments count as one) keep working; with no input slot at all, the remaining input is appended to the body.',
         usageHint: 'Type “/command-name args” and press Enter. If the autocomplete menu does not open after “/”, type the full name and press Enter.',
         dirTitle: 'Commands directory',
         dirHint: 'Empty = default (the commands directory of the current profile).',
@@ -102,6 +117,7 @@ window.__ModuleLoader__.load({
         description: 'Description',
         inputHintLabel: 'Argument hint',
         content: 'Content (prompt)',
+        contentPlaceholder: 'Prompt body; supports {{input}}, {{name|default}}, $ARGUMENTS, $1 placeholders',
         remove: 'Delete',
         save: 'Save',
         saved: 'Saved. Commands take effect shortly.',
@@ -115,6 +131,13 @@ window.__ModuleLoader__.load({
         nameDuplicate: 'Duplicate command name.',
         count: 'commands',
         readOnly: 'This deployment does not allow writing configuration; the page is read-only.',
+        sidebarTitle: 'Sidebar entry',
+        sidebarHint: 'When on, the left sidebar shows a “Command Manager” entry (after Memory System). Clicking it opens the command manager panel in the main area; the switch applies immediately.',
+        sidebarOn: 'Shown',
+        sidebarOff: 'Hidden',
+        sidebarError: 'Failed to toggle the sidebar entry',
+        sidebarLabel: 'Command Manager',
+        panelTitle: 'Command Manager',
       },
     };
 
@@ -144,6 +167,25 @@ window.__ModuleLoader__.load({
 .dshmdc_errorText { color: var(--dsw-alias-state-error-primary); font-size: 12px; }
 .dshmdc_okText { color: var(--dsw-alias-state-success-primary); font-size: 12px; }
 .dshmdc_readOnly { color: var(--dsw-alias-label-tertiary); font-size: 12px; margin-bottom: 10px; }
+.dshmdc_switchRow { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.dshmdc_switchText { min-width: 0; }
+.dshmdc_switchHint { color: var(--dsw-alias-label-tertiary); font-size: 12px; margin: 2px 0 0; }
+.dshmdc_switchSide { display: flex; align-items: center; gap: 10px; flex: none; }
+.dshmdc_switchState { color: var(--dsw-alias-label-secondary); font-size: 12px; }
+.dshmdc_switch { position: relative; box-sizing: border-box; width: 38px; height: 22px; padding: 0; flex: none; border-radius: 999px; border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-secondary); cursor: pointer; transition: background-color .15s ease, border-color .15s ease; }
+.dshmdc_switch:disabled { opacity: .5; cursor: default; }
+.dshmdc_switchThumb { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--dsw-alias-label-secondary); transition: transform .15s ease, background-color .15s ease; }
+.dshmdc_switchOn { background: var(--dsw-alias-state-business-primary); border-color: var(--dsw-alias-state-business-primary); }
+.dshmdc_switchOn .dshmdc_switchThumb { transform: translateX(16px); background: var(--dsw-alias-bg-base); }
+.dshmdc_switchMsg { margin-top: 8px; }
+.dshmdc_panel { display: flex; flex-direction: column; box-sizing: border-box; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-base); font-size: 14px; line-height: 1.6; }
+.dshmdc_panelHead { flex: none; border-bottom: 1px solid var(--dsw-alias-border-l2); }
+.dshmdc_panelHeadInner { box-sizing: border-box; width: 100%; max-width: calc(960px + 2*clamp(24px, 4vw, 48px)); margin: 0 auto; padding: 22px clamp(24px, 4vw, 48px) 12px; }
+.dshmdc_panelHead .dshmdc_intro { margin: 0; }
+.dshmdc_panelScroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.dshmdc_panelInner { box-sizing: border-box; width: 100%; max-width: calc(960px + 2*clamp(24px, 4vw, 48px)); margin: 0 auto; padding: 28px clamp(24px, 4vw, 48px) 48px; }
+.dshmdc_panelInner .dshmdc_page { max-width: 960px; padding: 0; }
+.dshmdc_sideIcon { display: inline-flex; align-items: center; justify-content: center; }
 `;
 
     const CSS_TAG = '@local/dsh-md-commands/settings.css';
@@ -229,18 +271,31 @@ window.__ModuleLoader__.load({
         ),
         h('label', { className: 'dshmdc_field' },
           h('span', { className: 'dshmdc_label' }, tr('content')),
-          h('textarea', { className: 'dshmdc_textarea', value: command.content, disabled, onChange: patch('content') }),
+          h('textarea', {
+            className: 'dshmdc_textarea',
+            value: command.content,
+            placeholder: tr('contentPlaceholder'),
+            disabled,
+            onChange: patch('content'),
+          }),
         ),
       );
     }
 
     function CommandCard({ form, tr, view }) {
+      const inPanel = view === 'panel';
+      // Panel view: the fixed head in CommandsPanel owns the h1; the card body
+      // must not duplicate it. Config page keeps its own h2.
+      const titleTag = inPanel ? null : 'h2';
+      const titleText = inPanel ? tr('panelTitle') : tr('title');
       const [snap, setSnap] = useState(() => form.getSnapshot());
       useEffect(() => form.subscribe(() => setSnap(form.getSnapshot())), [form]);
       const [draft, setDraft] = useState(null);
       const dirty = useRef(false);
       const [busy, setBusy] = useState(false);
       const [message, setMessage] = useState(null);
+      const [switchBusy, setSwitchBusy] = useState(false);
+      const [switchMessage, setSwitchMessage] = useState(null);
 
       useEffect(() => {
         if (snap.status !== 'ready' || dirty.current) return;
@@ -260,13 +315,14 @@ window.__ModuleLoader__.load({
 
       if (snap.status !== 'ready' || draft === null) {
         return h('div', { className: 'dshmdc_page' },
-          h('h2', { className: 'dshmdc_title' }, tr('title')),
+          titleTag === null ? null : h(titleTag, { className: 'dshmdc_title' }, titleText),
           h('div', { className: 'dshmdc_card' }, snap.status === 'loading' ? tr('loading') : tr('missing')),
         );
       }
 
       const commands = draft.commands;
       const readOnly = snap.writable === false;
+      const showEntry = !(snap.value && snap.value.showSidebarEntry === false);
       const setCommands = (next) => {
         dirty.current = true;
         setMessage(null);
@@ -331,10 +387,50 @@ window.__ModuleLoader__.load({
         }
       };
 
+      const toggleEntry = async (next) => {
+        if (switchBusy) return;
+        setSwitchBusy(true);
+        setSwitchMessage(null);
+        try {
+          const accepted = await form.mutate([{ op: 'set', path: ['showSidebarEntry'], value: next }]);
+          setSwitchMessage(accepted
+            ? { kind: 'ok', text: next ? tr('sidebarOn') : tr('sidebarOff') }
+            : { kind: 'error', text: tr('conflict') });
+        } catch (error) {
+          setSwitchMessage({ kind: 'error', text: `${tr('sidebarError')}: ${String(error?.message ?? error)}` });
+        } finally {
+          setSwitchBusy(false);
+        }
+      };
+
       return h('div', { className: 'dshmdc_page' },
-        h('h2', { className: 'dshmdc_title' }, tr('title')),
-        h('p', { className: 'dshmdc_intro' }, tr('intro')),
+        titleTag === null ? null : h(titleTag, { className: 'dshmdc_title' }, titleText),
+        inPanel ? null : h('p', { className: 'dshmdc_intro' }, tr('intro')),
         readOnly ? h('div', { className: 'dshmdc_readOnly' }, tr('readOnly')) : null,
+        h('div', { className: 'dshmdc_card' },
+          h('div', { className: 'dshmdc_switchRow' },
+            h('div', { className: 'dshmdc_switchText' },
+              h('div', { className: 'dshmdc_cardTitle' }, tr('sidebarTitle')),
+              h('p', { className: 'dshmdc_switchHint' }, tr('sidebarHint')),
+            ),
+            h('div', { className: 'dshmdc_switchSide' },
+              h('span', { className: 'dshmdc_switchState' }, showEntry ? tr('sidebarOn') : tr('sidebarOff')),
+              h('button', {
+                type: 'button',
+                role: 'switch',
+                'aria-checked': showEntry,
+                'aria-label': tr('sidebarTitle'),
+                className: `dshmdc_switch${showEntry ? ' dshmdc_switchOn' : ''}`,
+                disabled: readOnly || switchBusy,
+                onClick: () => toggleEntry(!showEntry),
+              }, h('span', { className: 'dshmdc_switchThumb', 'aria-hidden': true })),
+            ),
+          ),
+          switchMessage === null ? null : h('div', {
+            className: `dshmdc_switchMsg ${switchMessage.kind === 'ok' ? 'dshmdc_okText' : 'dshmdc_errorText'}`,
+            role: switchMessage.kind === 'ok' ? 'status' : 'alert',
+          }, switchMessage.text),
+        ),
         h('div', { className: 'dshmdc_card' },
           h('div', { className: 'dshmdc_cardTitle' }, tr('dirTitle')),
           h('div', { className: 'dshmdc_hint' }, tr('dirHint')),
@@ -424,7 +520,45 @@ window.__ModuleLoader__.load({
           ),
         ),
         h('div', { className: 'dshmdc_hint' }, tr('fileHint')),
+        h('div', { className: 'dshmdc_hint' }, tr('paramHint')),
         h('div', { className: 'dshmdc_hint' }, tr('usageHint')),
+      );
+    }
+
+    function SidebarIcon({ size }) {
+      const dimension = typeof size === 'number' ? size : 18;
+      return h('span', { className: 'dshmdc_sideIcon', 'aria-hidden': true },
+        h('svg', {
+          xmlns: 'http://www.w3.org/2000/svg',
+          viewBox: '0 0 24 24',
+          width: dimension,
+          height: dimension,
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 1.8,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+        },
+          h('rect', { x: 3, y: 4, width: 18, height: 16, rx: 3 }),
+          h('path', { d: 'M7.5 9.5 11 12l-3.5 2.5' }),
+          h('path', { d: 'M12.5 14.5h4' }),
+        ),
+      );
+    }
+
+    function CommandsPanel({ form, tr }) {
+      return h('section', { className: 'dshmdc_panel', 'aria-label': tr('panelTitle') },
+        h('div', { className: 'dshmdc_panelHead' },
+          h('div', { className: 'dshmdc_panelHeadInner' },
+            h('h1', { className: 'dshmdc_title' }, tr('panelTitle')),
+            h('p', { className: 'dshmdc_intro' }, tr('intro')),
+          ),
+        ),
+        h('div', { className: 'dshmdc_panelScroll' },
+          h('div', { className: 'dshmdc_panelInner' },
+            h(CommandCard, { form, tr, view: 'panel' }),
+          ),
+        ),
       );
     }
 
@@ -439,21 +573,63 @@ window.__ModuleLoader__.load({
         () => ctx.configForms.whileServed(ENTRY_CANDIDATES, (served) => {
           const ns = ENTRY_CANDIDATES.find((candidate) => served.has(candidate));
           const form = ctx.configForms.get(ns);
-          let disposeRegistration;
           const disposeInject = ctx.slots.inject('plugins.bundle.config', () => {
-            disposeRegistration = ctx.slots.register({
+            return ctx.slots.register({
               name: 'plugins.bundle.config',
               key: BUNDLE_KEY,
               locale: NS,
               inject: () => ({ form, tr: t }),
             }, CommandCard);
           });
+          const disposePanel = ctx.slots.inject('main', () => ctx.slots.register({
+            name: 'main',
+            key: PANEL_ID,
+            locale: NS,
+            inject: () => ({ form, tr: t }),
+          }, CommandsPanel));
+          let disposeEntry = null;
+          const syncEntry = () => {
+            const snap = form.getSnapshot();
+            const show = snap.status === 'ready'
+              && !(snap.value && snap.value.showSidebarEntry === false);
+            if (show && disposeEntry === null) {
+              try {
+                disposeEntry = ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+                  name: 'sidebar.panellist',
+                  id: PANEL_ID,
+                  order: SIDEBAR_ORDER,
+                  locale: NS,
+                  label: () => t('sidebarLabel'),
+                }, SidebarIcon));
+              } catch (error) {
+                console.error('[md-commands] sidebar entry registration failed', error);
+              }
+            } else if (!show && disposeEntry !== null) {
+              const dispose = disposeEntry;
+              disposeEntry = null;
+              dispose();
+            }
+          };
+          const unsubscribe = form.subscribe(() => {
+            try {
+              syncEntry();
+            } catch (error) {
+              console.error('[md-commands] sidebar entry sync failed', error);
+            }
+          });
+          syncEntry();
           return () => {
+            unsubscribe();
             if (typeof disposeInject === 'function') disposeInject();
-            if (typeof disposeRegistration === 'function') disposeRegistration();
+            if (typeof disposePanel === 'function') disposePanel();
+            if (disposeEntry !== null) {
+              const dispose = disposeEntry;
+              disposeEntry = null;
+              dispose();
+            }
           };
         }),
-        'md-commands: bundle config page',
+        'md-commands: config-driven pages',
       );
     }
 

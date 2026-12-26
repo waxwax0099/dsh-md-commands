@@ -36,7 +36,10 @@ export const Config = z.object({
       z.object({
         name: z.string().default(''),
         description: z.string().default(''),
-        inputHint: z.string().default(''),
+        // No default: omit, or leave the hint empty/whitespace-only, to make
+        // the command run immediately when picked. A non-empty hint makes the
+        // command wait for extra user input and shows that hint as placeholder.
+        inputHint: z.string(),
         content: z.string().default(''),
       }),
     )
@@ -47,6 +50,9 @@ export const Config = z.object({
   scanIntervalSeconds: z.number().min(0).max(86400).default(5).volatile(),
   // Per-file size budget for discovered Markdown files; 0 disables the limit.
   maxFileSizeKB: z.number().min(0).max(1048576).default(1024).volatile(),
+  // Shows (true) or hides (false) the "COMMAND 管理" entry in the web sidebar;
+  // toggled from the switch at the top of this plugin's settings card.
+  showSidebarEntry: z.boolean().default(true).volatile(),
 });
 
 // Host dsh-commands gate (COMMAND_NAME in its src/index.ts): must start with a
@@ -59,7 +65,6 @@ const FILE_RE = /\.(?:md|markdown)$/iu;
 
 const DEFAULT_MAX_FILE_KB = 1024;
 const MAX_FILE_KB_CAP = 1048576; // Mirrors the Config schema bound (1 GiB).
-
 function normalizeName(value) {
   return String(value ?? '')
     .trim()
@@ -104,7 +109,7 @@ function findProjectRoot(startDir) {
 
 function parseMarkdownCommand(text) {
   let description = '';
-  let inputHint = '';
+  let inputHint;
   let body = String(text ?? '');
   const fence = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*\r?\n?/u.exec(body);
   if (fence) {
@@ -132,25 +137,128 @@ function tokenizeArgs(raw) {
   return words;
 }
 
+// {{...}} template placeholders alongside the legacy $ family:
+//   {{input}}        whole remaining input (after key=value extraction)
+//   {{name}}         named parameter, taken from a key=value token of the input
+//   {{name|default}} like {{name}}, but `default` when not provided
+//   \{{name}}        literal braces, no substitution
+// Placeholder names may not contain braces, pipes, whitespace or '='; a
+// default may not contain braces or pipes. Names are case-sensitive; `input`
+// is the reserved whole-input name.
+const TEMPLATE_RE =
+  /(\\)?\{\{\s*([^{}|\s=]+)\s*(?:\|\s*([^{}|]+?)\s*)?\}\}|\$\{ARGUMENTS\}|\$ARGUMENTS|\$(\d+)/gu;
+
+// A key=value token only counts as a parameter when its key could also be
+// written as a {{key}} placeholder name.
+const PARAM_KEY_RE = /^[^{}|\s=]+$/u;
+
+// Splits the invocation input into named key=value parameters plus the
+// remaining free text. Tokens are runs of non-whitespace where " and ' toggle
+// an in-quote state, so quoted spaces never split a token. A token becomes a
+// parameter when it is not entirely quoted and matches key=value with a valid
+// key; an entirely quoted value ("a b" / 'a b') has its quotes stripped. The
+// remaining text is the original input minus the consumed spans, so line
+// breaks and inner spacing of free text survive verbatim.
+function extractParams(raw) {
+  const text = String(raw ?? '');
+  const named = new Map();
+  const cuts = [];
+  const length = text.length;
+  let i = 0;
+  while (i < length) {
+    while (i < length && /\s/u.test(text[i])) i += 1;
+    if (i >= length) break;
+    const start = i;
+    let quote = null;
+    while (i < length) {
+      const ch = text[i];
+      if (quote !== null) {
+        if (ch === quote) quote = null;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (/\s/u.test(ch)) {
+        break;
+      }
+      i += 1;
+    }
+    const token = text.slice(start, i);
+    if (quote === null && !/^["']/u.test(token)) {
+      const eq = token.indexOf('=');
+      if (eq > 0 && PARAM_KEY_RE.test(token.slice(0, eq))) {
+        let value = token.slice(eq + 1);
+        const q = value[0];
+        if (value.length >= 2 && (q === '"' || q === "'") && value.endsWith(q)) {
+          value = value.slice(1, -1);
+        }
+        named.set(token.slice(0, eq), value);
+        cuts.push([start, i]);
+      }
+    }
+  }
+  let rest = '';
+  let pos = 0;
+  for (const [from, to] of cuts) {
+    rest += text.slice(pos, from);
+    pos = to;
+  }
+  rest += text.slice(pos);
+  return { named, rest: rest.trim() };
+}
+
 function renderPrompt(body, rawInput) {
   const args = String(rawInput ?? '');
-  let usedPlaceholder = false;
+  // Pre-scan the body: extraction and slot decisions must not depend on match
+  // order (a {{lang}} placed after {{input}} still has to engage extraction).
+  let declaresNamed = false; // at least one {{name}} with name !== 'input'
+  let wholeSlot = false; // {{input}} / ${ARGUMENTS} / $ARGUMENTS present
+  let dollarSlot = false; // any $-family placeholder present
+  for (const match of body.matchAll(TEMPLATE_RE)) {
+    const esc = match[1];
+    const name = match[2];
+    if (esc !== undefined && name !== undefined) continue; // \{{...}} is literal text
+    if (name !== undefined) {
+      if (name === 'input') wholeSlot = true;
+      else declaresNamed = true;
+    } else {
+      dollarSlot = true;
+      if (match[4] === undefined) wholeSlot = true;
+    }
+  }
+  // Named extraction engages only when the body actually declares a named
+  // {{param}}; {{input}}-only bodies keep seeing the input verbatim, so a
+  // key=value-looking token typed by the user never silently vanishes.
+  const view = declaresNamed ? extractParams(args) : { named: new Map(), rest: args };
+  const remaining = view.rest;
   let words = null;
   // One replace() pass covers every placeholder kind (${ARGUMENTS}, $ARGUMENTS,
-  // $1..$N) so substituted text is never rescanned for further placeholders.
-  const out = body.replace(/\$\{ARGUMENTS\}|\$ARGUMENTS|\$(\d+)/gu, (_match, digits) => {
-    usedPlaceholder = true;
-    if (digits === undefined) return args;
-    if (words === null) words = tokenizeArgs(args);
-    const word = words[Number(digits) - 1];
-    return word === undefined ? '' : word;
+  // $1..$N, {{...}}) so substituted text is never rescanned for further
+  // placeholders.
+  const out = body.replace(TEMPLATE_RE, (text, esc, name, def, digits) => {
+    if (esc !== undefined && name !== undefined) return text.slice(1); // \{{name}} → {{name}}
+    if (name === undefined) {
+      // Legacy $ family. `remaining` equals the verbatim input unless the body
+      // mixes in named placeholders; then both families read the same
+      // extracted view so they never disagree about "the input".
+      if (digits === undefined) return remaining;
+      if (words === null) words = tokenizeArgs(remaining);
+      const word = words[Number(digits) - 1];
+      return word === undefined ? '' : word;
+    }
+    if (name === 'input') return remaining.trim() !== '' ? remaining : (def ?? '');
+    return view.named.has(name) ? view.named.get(name) : (def ?? '');
   });
-  // No placeholder at all and a non-blank argument list: append it after a blank line.
-  if (!usedPlaceholder && args.trim() !== '') {
-    return out.replace(/\s+$/u, '') + '\n\n' + args;
+  // Whole-input slots and $ placeholders mean the author placed the input;
+  // otherwise a non-blank remainder is appended after a blank line so typed
+  // text is never lost (also true when every named slot resolved empty).
+  if (!wholeSlot && !dollarSlot && remaining.trim() !== '') {
+    const head = out.replace(/\s+$/u, '');
+    return (head === '' ? '' : head + '\n\n') + remaining;
   }
   return out;
 }
+
+// Exported for out-of-tree tests only; not part of the plugin surface.
+export const _internals = { tokenizeArgs, extractParams, renderPrompt };
 
 export function apply(ctx, rawConfig) {
   const config = rawConfig ?? {};
@@ -211,10 +319,13 @@ export function apply(ctx, rawConfig) {
         warnOnce(`设置页命令 /${name} 内容为空，未注册（填写提示词后保存）`);
         continue;
       }
+      const entryHint = String(entry?.inputHint ?? '').trim();
+      const inputHint =
+        entryHint || (parsed.inputHint !== undefined ? String(parsed.inputHint).trim() : '') || undefined;
       desired.set(name, {
         name,
         description: String(entry?.description ?? '') || parsed.description,
-        inputHint: String(entry?.inputHint ?? '') || parsed.inputHint,
+        inputHint,
         body: parsed.body,
         source: 'settings',
       });
@@ -282,7 +393,7 @@ export function apply(ctx, rawConfig) {
   }
 
   function collectDesired() {
-    /** @type {Map<string, { name: string, description: string, inputHint: string, body?: string, file?: { path: string }, source: string }>} */
+    /** @type {Map<string, { name: string, description: string, inputHint?: string, body?: string, file?: { path: string }, source: string }>} */
     const desired = new Map();
     collectSettings(desired);
     fileCommandCount = collectDir(commandsDir(), desired, { skipExisting: true });
@@ -296,10 +407,17 @@ export function apply(ctx, rawConfig) {
   }
 
   function registerCommand(command, scopeCtx) {
+    // An empty hint means "no input descriptor": the client runs the command
+    // immediately when picked. The host rejects empty input hints, so only
+    // non-empty hints may produce `input`. A command that waits for input
+    // also accepts attachments (`attachments: true` makes the client allow
+    // them and deliver them as `invocation.attachments`); otherwise the client
+    // rejects the line with "不接受附件" before the command ever runs.
+    const inputHint = String(command.inputHint ?? '').trim() || undefined;
     const definition = {
       name: command.name,
       description: command.description || `Markdown 命令（${command.source}）`,
-      ...(command.inputHint ? { input: { hint: command.inputHint } } : {}),
+      ...(inputHint !== undefined ? { input: { hint: inputHint, attachments: true } } : {}),
       handler: async (invocation) => {
         try {
           let body = command.body;
@@ -329,8 +447,14 @@ export function apply(ctx, rawConfig) {
             return { kind: 'error', text: `命令 /${command.name} 内容为空` };
           }
           const text = renderPrompt(body, invocation.rawInput);
+          const attachments = Array.isArray(invocation.attachments) ? invocation.attachments : [];
+          // Attachments first, then the rendered prompt, matching the host's
+          // built-in attachment-taking commands. Skip an empty text block when
+          // there are attachments; keep the legacy block when both are empty.
+          const content = [...attachments];
+          if (text !== '' || content.length === 0) content.push({ type: 'text', text });
           const message = createUserMessage({
-            content: [{ type: 'text', text }],
+            content,
             source: { kind: 'user' },
           });
           await invocation.agent.followup(message);
