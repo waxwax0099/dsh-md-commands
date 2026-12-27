@@ -74,6 +74,14 @@ $ARGUMENTS
 - 插件详情页设置卡片顶部有「侧栏入口」开关（`showSidebarEntry`，默认开启）：开启时在 Web 侧栏「记忆系统」之后显示「COMMAND 管理」入口，点击后在主区域打开本插件的命令管理面板；关闭则仅隐藏入口，直接访问旧面板页仍可用。
 - 面板布局：主区域面板分为固定头（标题 + 简介 + 分隔线）和内部滚动区；命令列表很长时头部保持钉住，`Add command / Save changes` 按钮与提示文案随内容滚动到末尾可见，不再把整页撑出宿主滚动容器。
 
+管理面板截图：
+
+![COMMAND 管理面板·命令 Tab：命令列表](images/command-list.png)
+
+![COMMAND 管理面板·命令 Tab：编辑命令](images/command-edit.png)
+
+![COMMAND 管理面板·目录与扫描 Tab](images/directories.png)
+
 ## 配置项
 
 | 键 | 默认 | 说明 |

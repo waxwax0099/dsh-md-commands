@@ -7,14 +7,57 @@
 // cleanup/re-registration).
 //
 // Run: node tools/verify-lifecycle.mjs
+// (the DSH installation is located automatically; set DSH_INSTALL_DIR to the
+// @deepseek-ai/dsh package directory to override)
 import fs from 'node:fs';
+import { execSync } from 'node:child_process';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url)); // <workspace>/tools
 const pluginRoot = path.resolve(here, '..', 'dsh-md-commands');
-// The slots client ships inside the DSH checkout, not in the plugin's deps.
-const dshNm = 'C:\\Users\\wax\\AppData\\Roaming\\npm\\node_modules\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai';
+
+// The slots/renderer clients ship inside the DSH installation itself, not in
+// the plugin's deps, so locate the installed @deepseek-ai/dsh package and
+// return its nested host-modules scope directory:
+//   1. DSH_INSTALL_DIR env var (path to the @deepseek-ai/dsh package root)
+//   2. `npm root -g` + /@deepseek-ai/dsh
+//   3. Well-known global-install locations (Windows / common Unix layouts)
+function findHostModulesScope() {
+  const bundles = ['dsh-client-ui-slots', 'dsh-client-ui-renderer'];
+  const hasBundles = (scope) => bundles.every((name) =>
+    fs.existsSync(path.join(scope, name, 'lib', 'client.js')));
+  const roots = [];
+  if (process.env.DSH_INSTALL_DIR) roots.push(process.env.DSH_INSTALL_DIR);
+  try {
+    // Constant command string, no user input — no injection surface.
+    const npmRoot = execSync('npm root -g', { encoding: 'utf8' }).trim();
+    if (npmRoot) roots.push(path.join(npmRoot, '@deepseek-ai', 'dsh'));
+  } catch { /* npm missing or blocked from PATH — fall through */ }
+  if (process.env.APPDATA) {
+    roots.push(path.join(process.env.APPDATA, 'npm', 'node_modules', '@deepseek-ai', 'dsh'));
+  }
+  roots.push(
+    path.join(homedir(), '.npm-global', 'lib', 'node_modules', '@deepseek-ai', 'dsh'),
+    '/usr/local/lib/node_modules/@deepseek-ai/dsh',
+    '/usr/lib/node_modules/@deepseek-ai/dsh',
+  );
+  for (const root of roots) {
+    const scope = path.join(root, 'node_modules', '@deepseek-ai');
+    if (hasBundles(scope)) return scope;
+  }
+  console.error(`verify-lifecycle: cannot locate the DSH installation.
+Expected the host client bundles under <dsh-package>/node_modules/@deepseek-ai/:
+${bundles.map((name) => `  - ${name}/lib/client.js`).join('\n')}
+Tried (in order):
+${roots.map((root) => `  - ${root}`).join('\n') || '  (none)'}
+Set DSH_INSTALL_DIR to your @deepseek-ai/dsh package directory and retry, e.g.:
+  DSH_INSTALL_DIR=/usr/lib/node_modules/@deepseek-ai/dsh node tools/verify-lifecycle.mjs`);
+  process.exit(1);
+}
+const dshNm = findHostModulesScope();
+console.log(`verify-lifecycle: host modules ${dshNm}`);
 const cordisUrl = pathToFileURL(path.join(pluginRoot, 'node_modules', '@deepseek-ai', 'cordis', 'lib', 'index.js')).href;
 const cordis = await import(cordisUrl);
 

@@ -87,6 +87,14 @@ install.bat web
 - **目录与扫描 Tab**：侧栏入口开关（即时生效）、全局命令目录、重扫间隔（秒）、单文件大小上限（KB）、项目命令目录。
 - **使用说明 Tab**：占位符写法与使用提示。
 
+管理面板截图：
+
+![COMMAND 管理面板·命令 Tab：命令列表](dsh-md-commands/docs/images/command-list.png)
+
+![COMMAND 管理面板·命令 Tab：编辑命令](dsh-md-commands/docs/images/command-edit.png)
+
+![COMMAND 管理面板·目录与扫描 Tab](dsh-md-commands/docs/images/directories.png)
+
 ### 用 Markdown 文件定义命令
 
 在命令目录（或项目 `.dsh/commands/`）放置文件，文件名即命令名（小写）：
@@ -154,7 +162,7 @@ node --test test/command-attachments.test.mjs
 node tools/verify-lifecycle.mjs
 ```
 
-注意：该脚本内写死了本机 DSH 安装路径（`dshNm`），换机运行前需先修改。
+脚本自动定位本机 DSH 安装（依次尝试 `DSH_INSTALL_DIR` 环境变量 > `npm root -g` > Windows/Unix 常见全局安装路径）；DSH 不在标准位置时，把 `DSH_INSTALL_DIR` 指向 `@deepseek-ai/dsh` 包目录即可，无需改动脚本。
 
 ## 目录结构
 
