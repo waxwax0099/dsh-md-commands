@@ -5,6 +5,10 @@ package-lock.json
 # 调研参考资料（第三方包解包，非本项目交付物）
 .ref/
 
+# QA 截图与本地产物（体积大，不入库）
+qa/
+qa-tools/
+
 # 系统/编辑器杂项
 Thumbs.db
 Desktop.ini

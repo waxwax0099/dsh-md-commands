@@ -47,6 +47,9 @@ window.__ModuleLoader__.load({
     const PANEL_ID = 'md-commands';
     // Sits right after "记忆系统" (mnemon, order 30) and before "更多".
     const SIDEBAR_ORDER = 40;
+    // Settings-card tabs, shared by the config page and the sidebar COMMAND panel.
+    const TABS = ['commands', 'dirs', 'usage'];
+    const TAB_LABEL = { commands: 'tabCommands', dirs: 'tabDirs', usage: 'tabUsage' };
 
     const MESSAGES = {
       zh: {
@@ -93,6 +96,14 @@ window.__ModuleLoader__.load({
         sidebarError: '切换侧栏入口失败',
         sidebarLabel: 'COMMAND 管理',
         panelTitle: 'COMMAND 管理',
+        tabCommands: '命令',
+        tabDirs: '目录与扫描',
+        tabUsage: '使用说明',
+        searchPlaceholder: '搜索命令名或描述…',
+        searchEmpty: '没有匹配的命令。',
+        backToList: '返回列表',
+        editTitle: '编辑命令',
+        untitled: '未命名',
       },
       en: {
         nav: 'Command Library',
@@ -138,6 +149,14 @@ window.__ModuleLoader__.load({
         sidebarError: 'Failed to toggle the sidebar entry',
         sidebarLabel: 'Command Manager',
         panelTitle: 'Command Manager',
+        tabCommands: 'Commands',
+        tabDirs: 'Directories & scan',
+        tabUsage: 'Usage',
+        searchPlaceholder: 'Search names or descriptions…',
+        searchEmpty: 'No matching commands.',
+        backToList: 'Back to list',
+        editTitle: 'Edit command',
+        untitled: 'Unnamed',
       },
     };
 
@@ -178,6 +197,20 @@ window.__ModuleLoader__.load({
 .dshmdc_switchOn { background: var(--dsw-alias-state-business-primary); border-color: var(--dsw-alias-state-business-primary); }
 .dshmdc_switchOn .dshmdc_switchThumb { transform: translateX(16px); background: var(--dsw-alias-bg-base); }
 .dshmdc_switchMsg { margin-top: 8px; }
+.dshmdc_tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--dsw-alias-border-l2); margin: 4px 0 14px; }
+.dshmdc_tab { appearance: none; padding: 8px 14px; margin-bottom: -1px; font: inherit; cursor: pointer; background: transparent; border: none; border-bottom: 2px solid transparent; border-radius: var(--dsw-radius-sm) var(--dsw-radius-sm) 0 0; color: var(--dsw-alias-label-secondary); }
+.dshmdc_tab:hover:not(:disabled) { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }
+.dshmdc_tabActive { color: var(--dsw-alias-label-primary); font-weight: 600; border-bottom-color: var(--dsw-alias-state-business-primary); }
+.dshmdc_toolbar { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; }
+.dshmdc_search { flex: 1 1 240px; min-width: 0; width: auto; }
+.dshmdc_list { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 2px; }
+.dshmdc_listRow { appearance: none; display: flex; align-items: baseline; gap: 12px; width: 100%; box-sizing: border-box; text-align: left; padding: 10px 12px; font: inherit; cursor: pointer; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm); background: transparent; color: var(--dsw-alias-label-primary); }
+.dshmdc_listRow:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+.dshmdc_listName { flex: none; font-family: var(--ds-font-family-code); font-size: 13px; font-weight: 600; }
+.dshmdc_listDesc { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+.dshmdc_emptyState { color: var(--dsw-alias-label-tertiary); font-size: 13px; text-align: center; padding: 28px 12px; border: 1px dashed var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); margin-top: 4px; }
+.dshmdc_editHead { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.dshmdc_editTitle { font-weight: 600; }
 .dshmdc_panel { display: flex; flex-direction: column; box-sizing: border-box; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-base); font-size: 14px; line-height: 1.6; }
 .dshmdc_panelHead { flex: none; border-bottom: 1px solid var(--dsw-alias-border-l2); }
 .dshmdc_panelHeadInner { box-sizing: border-box; width: 100%; max-width: calc(960px + 2*clamp(24px, 4vw, 48px)); margin: 0 auto; padding: 22px clamp(24px, 4vw, 48px) 12px; }
@@ -296,6 +329,9 @@ window.__ModuleLoader__.load({
       const [message, setMessage] = useState(null);
       const [switchBusy, setSwitchBusy] = useState(false);
       const [switchMessage, setSwitchMessage] = useState(null);
+      const [activeTab, setActiveTab] = useState('commands');
+      const [editing, setEditing] = useState(null); // ROW_ID of the command open in the editor; null = list view.
+      const [query, setQuery] = useState('');
 
       useEffect(() => {
         if (snap.status !== 'ready' || dirty.current) return;
@@ -333,10 +369,13 @@ window.__ModuleLoader__.load({
         setMessage(null);
         setDraft((current) => (current === null ? current : { ...current, [field]: event.target.value }));
       };
-      const addCommand = () => setCommands([
-        ...commands,
-        { name: '', description: '', inputHint: '', content: '', [ROW_ID]: `row-new-${Date.now().toString(36)}` },
-      ]);
+      const addCommand = () => {
+        const row = { name: '', description: '', inputHint: '', content: '', [ROW_ID]: `row-new-${Date.now().toString(36)}` };
+        setCommands([...commands, row]);
+        setActiveTab('commands');
+        setQuery('');
+        setEditing(row[ROW_ID]); // New commands jump straight into the editor.
+      };
       const updateCommand = (index, next) => setCommands(commands.map((entry, i) => (i === index ? next : entry)));
       const removeCommand = (index) => setCommands(commands.filter((_entry, i) => i !== index));
 
@@ -403,10 +442,102 @@ window.__ModuleLoader__.load({
         }
       };
 
-      return h('div', { className: 'dshmdc_page' },
-        titleTag === null ? null : h(titleTag, { className: 'dshmdc_title' }, titleText),
-        inPanel ? null : h('p', { className: 'dshmdc_intro' }, tr('intro')),
-        readOnly ? h('div', { className: 'dshmdc_readOnly' }, tr('readOnly')) : null,
+      // --- Tabbed layout, shared by the config page and the COMMAND panel.
+      // The save model is unchanged: one draft for the whole config and one
+      // mutate() that writes it all; the tabs only re-arrange the same fields. ---
+      const editingIndex = editing === null
+        ? -1
+        : commands.findIndex((entry) => entry[ROW_ID] === editing);
+      const editingCommand = editingIndex >= 0 ? commands[editingIndex] : null;
+      // Search filters list rows only (name + description, case-insensitive;
+      // a leading "/" is ignored so pasting "/review" still matches "review").
+      const needle = query.trim().replace(/^\/+/, '').toLowerCase();
+      const visibleRows = commands
+        .map((entry, index) => ({ entry, index }))
+        .filter(({ entry }) => needle === ''
+          || entry.name.toLowerCase().includes(needle)
+          || entry.description.toLowerCase().includes(needle));
+
+      const footer = () => h('div', { className: 'dshmdc_footer' },
+        h('button', {
+          type: 'button',
+          className: 'dshmdc_button dshmdc_buttonPrimary',
+          disabled: readOnly || busy,
+          onClick: save,
+        }, tr('save')),
+        message === null ? null : h('span', {
+          className: message.kind === 'ok' ? 'dshmdc_okText' : 'dshmdc_errorText',
+          role: message.kind === 'ok' ? 'status' : 'alert',
+        }, message.text),
+      );
+
+      const commandsTab = editingCommand !== null
+        ? h('div', { className: 'dshmdc_card' },
+            h('div', { className: 'dshmdc_editHead' },
+              h('button', {
+                type: 'button',
+                className: 'dshmdc_button',
+                onClick: () => setEditing(null),
+              }, tr('backToList')),
+              h('div', { className: 'dshmdc_editTitle' }, tr('editTitle')),
+            ),
+            h(CommandRow, {
+              // ?? index is unreachable in practice — every row carries a ROW_ID from
+              // load or add — kept only as a defensive fallback.
+              key: editingCommand[ROW_ID] ?? editingIndex,
+              command: editingCommand,
+              index: editingIndex,
+              onChange: updateCommand,
+              onRemove: (index) => {
+                removeCommand(index);
+                setEditing(null);
+              },
+              tr,
+              disabled: readOnly,
+            }),
+            footer(),
+          )
+        : h('div', { className: 'dshmdc_card' },
+            h('div', { className: 'dshmdc_cardHead' },
+              h('div', { className: 'dshmdc_cardTitle' }, tr('commandsTitle')),
+              h('span', { className: 'dshmdc_count' }, `${commands.length} ${tr('count')}`),
+            ),
+            h('div', { className: 'dshmdc_hint' }, tr('commandsHint')),
+            h('div', { className: 'dshmdc_toolbar' },
+              h('input', {
+                className: 'dshmdc_input dshmdc_search',
+                type: 'search',
+                value: query,
+                placeholder: tr('searchPlaceholder'),
+                disabled: readOnly || commands.length === 0,
+                onChange: (event) => setQuery(event.target.value),
+              }),
+              h('button', {
+                type: 'button',
+                className: 'dshmdc_button',
+                disabled: readOnly,
+                onClick: addCommand,
+              }, tr('add')),
+            ),
+            commands.length === 0
+              ? h('div', { className: 'dshmdc_emptyState' }, tr('empty'))
+              : visibleRows.length === 0
+                ? h('div', { className: 'dshmdc_emptyState' }, tr('searchEmpty'))
+                : h('div', { className: 'dshmdc_list' },
+                    visibleRows.map(({ entry, index }) => h('button', {
+                      key: entry[ROW_ID] ?? index,
+                      type: 'button',
+                      className: 'dshmdc_listRow',
+                      onClick: () => setEditing(entry[ROW_ID]),
+                    },
+                      h('span', { className: 'dshmdc_listName' }, `/${entry.name || tr('untitled')}`),
+                      h('span', { className: 'dshmdc_listDesc' }, entry.description),
+                    )),
+                  ),
+            footer(),
+          );
+
+      const dirsTab = h('div', null,
         h('div', { className: 'dshmdc_card' },
           h('div', { className: 'dshmdc_switchRow' },
             h('div', { className: 'dshmdc_switchText' },
@@ -486,42 +617,32 @@ window.__ModuleLoader__.load({
           ),
           h('div', { className: 'dshmdc_hint' }, tr('projectDirHint')),
         ),
-        h('div', { className: 'dshmdc_card' },
-          h('div', { className: 'dshmdc_cardHead' },
-            h('div', { className: 'dshmdc_cardTitle' }, tr('commandsTitle')),
-            h('span', { className: 'dshmdc_count' }, `${commands.length} ${tr('count')}`),
-          ),
-          h('div', { className: 'dshmdc_hint' }, tr('commandsHint')),
-          commands.length === 0
-            ? h('div', { className: 'dshmdc_hint' }, tr('empty'))
-            : commands.map((command, index) => h(CommandRow, {
-              // ?? index is unreachable in practice — every row carries a ROW_ID from
-              // load or add — kept only as a defensive fallback.
-              key: command[ROW_ID] ?? index,
-              command,
-              index,
-              onChange: updateCommand,
-              onRemove: removeCommand,
-              tr,
-              disabled: readOnly,
-            })),
-          h('div', { className: 'dshmdc_footer' },
-            h('button', { type: 'button', className: 'dshmdc_button', disabled: readOnly, onClick: addCommand }, tr('add')),
-            h('button', {
-              type: 'button',
-              className: 'dshmdc_button dshmdc_buttonPrimary',
-              disabled: readOnly || busy,
-              onClick: save,
-            }, tr('save')),
-            message === null ? null : h('span', {
-              className: message.kind === 'ok' ? 'dshmdc_okText' : 'dshmdc_errorText',
-              role: message.kind === 'ok' ? 'status' : 'alert',
-            }, message.text),
-          ),
-        ),
+        footer(),
+      );
+
+      const usageTab = h('div', { className: 'dshmdc_card' },
         h('div', { className: 'dshmdc_hint' }, tr('fileHint')),
         h('div', { className: 'dshmdc_hint' }, tr('paramHint')),
         h('div', { className: 'dshmdc_hint' }, tr('usageHint')),
+      );
+
+      const tabBodies = { commands: commandsTab, dirs: dirsTab, usage: usageTab };
+
+      return h('div', { className: 'dshmdc_page' },
+        titleTag === null ? null : h(titleTag, { className: 'dshmdc_title' }, titleText),
+        inPanel ? null : h('p', { className: 'dshmdc_intro' }, tr('intro')),
+        readOnly ? h('div', { className: 'dshmdc_readOnly' }, tr('readOnly')) : null,
+        h('div', { className: 'dshmdc_tabs', role: 'tablist', 'aria-label': titleText },
+          TABS.map((tab) => h('button', {
+            key: tab,
+            type: 'button',
+            role: 'tab',
+            'aria-selected': activeTab === tab,
+            className: `dshmdc_tab${activeTab === tab ? ' dshmdc_tabActive' : ''}`,
+            onClick: () => setActiveTab(tab),
+          }, tr(TAB_LABEL[tab]))),
+        ),
+        h('div', { role: 'tabpanel' }, tabBodies[activeTab] ?? null),
       );
     }
 
