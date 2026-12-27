@@ -1,26 +1,33 @@
-// Settings card for dsh-md-commands — a React component registered in the
-// host `plugins.bundle.config` keyed slot, so it renders on this bundle's own
-// page inside the Plugins panel (between the description and the rows) — the
-// same seat the "local LLM preset" plugin and dshmarket use for their config.
+// Client surface for dsh-md-commands (v0.4.0).
 //
-// Persistence rides the host settings domain through the `configForms` client
-// service (provided by @deepseek-ai/dsh-client-ui-settings):
-//   * ctx.configForms.whileServed(namespaces, register) keeps the page alive
-//     only while the Host actually serves one of this plugin's config
-//     namespaces in the shared describe mirror;
-//   * ctx.configForms.get(entryId) yields one ConfigForm: getSnapshot()
-//     ({status:'loading'|'ready'|'unavailable', value, revision, writable}),
-//     subscribe(listener), and queued, revision-fenced writes
-//     (set/unset/mutate) that fold their answers back into the mirror.
-// The Host applies writes through the plugin's own config row; every field of
-// this plugin's Config is .volatile(), so saves take effect in place without
-// restarting the plugin (the host rescans commands on its own cadence).
+// The COMMAND 管理 panel no longer edits a `commands` array in the plugin
+// config: Markdown command FILES are the single source of truth. The panel
+// browses the global commands directory (<profile>/commands) and the project
+// commands directory (projectRoot/projectCommandsDir) through the server-side
+// `mdCommands` RPC namespace exposed by index.js:
 //
-// Module shape follows the dsh-doc decoration template and the shipped
-// settings-general client: window.__ModuleLoader__.load({ id, factory(require) })
-// returning { inject, apply }. The component is plain React (createElement),
-// text comes from the client locale service, and styles use the host theme
-// variables (--dsw-*) so the page follows light/dark themes.
+//   ctx.connection.rpc.call('/api', 'mdCommands/<method>', { args }, signal)
+//     → { ok: true, value } | { ok: false, error: { code, message, details? } }
+//
+//   sessions()                       → { globalDirectory, globalDirAvailable,
+//                                        projectCommandsDir, maxFileBytes,
+//                                        profileDir, sessions: [...] }
+//   listCommands({ scope })          → { directory, commands: [{ fileName, name,
+//                                        description, inputHint, sizeBytes,
+//                                        modifiedAt, error, message }] }
+//   readFile({ scope, fileName })    → raw file text + parsed frontmatter
+//   writeFile({ scope, fileName, text }) → { fileName, path, sizeBytes }
+//   deleteFile({ scope, fileName })  → { fileName, path }
+//
+// Scope is { kind: 'global' } or { kind: 'project', projectRoot }. The panel
+// follows the current session (mainView retention in the session list) or lets
+// the user pick a project from the live sessions() listing.
+//
+// The 「目录与扫描」 tab keeps writing the scan/sidebar settings through the
+// existing configForms client service (JSON-patch mutate). Module shape follows
+// window.__ModuleLoader__.load({ id, factory(require) }) returning
+// { inject, apply }; components are plain React (createElement), text comes
+// from the client locale service, and styles use the host --dsw-* variables.
 window.__ModuleLoader__.load({
   id: 'dsh-md-commands',
   factory(require) {
@@ -37,11 +44,6 @@ window.__ModuleLoader__.load({
     // the page binds to whichever the describe mirror actually carries.
     const ENTRY_CANDIDATES = ['dsh-md-commands', 'include:dsh-md-commands', '@local/dsh-md-commands'];
 
-    // Stable identity for a command draft row. A Symbol survives the `{ ...command }`
-    // spreads used while editing, but is invisible to JSON — so it can never leak into
-    // what gets saved back to the host config. React keys built from it keep input
-    // focus and in-flight IME composition attached to the right row across add/remove.
-    const ROW_ID = Symbol('dshmdc.rowId');
     // Stable identity for the COMMAND management page opened from the sidebar
     // entry. The key is shared by the main-area page and the sidebar entry.
     const PANEL_ID = 'md-commands';
@@ -51,12 +53,35 @@ window.__ModuleLoader__.load({
     const TABS = ['commands', 'dirs', 'usage'];
     const TAB_LABEL = { commands: 'tabCommands', dirs: 'tabDirs', usage: 'tabUsage' };
 
+    // --- RPC wiring for the `mdCommands` panel service (see index.js) -----------
+    const RPC_CHANNEL = '/api';
+    const RPC_NAMESPACE = 'mdCommands';
+    // Error codes returned in `result.error.code` → localized message keys.
+    const ERROR_TEXT = {
+      'md-commands/invalid-name': 'errInvalidName',
+      'md-commands/invalid-scope': 'errInvalidScope',
+      'md-commands/not-found': 'errNotFound',
+      'md-commands/over-limit': 'errOverLimit',
+      'md-commands/invalid-file': 'errInvalidFile',
+      'md-commands/empty': 'errEmpty',
+      'md-commands/io-error': 'errIoError',
+      'gateway/unavailable': 'errUnavailable',
+    };
+    // Per-file `error` code → status badge key.
+    const ERROR_BADGE = {
+      'md-commands/invalid-name': 'badgeInvalidName',
+      'md-commands/over-limit': 'badgeOverLimit',
+      'md-commands/empty': 'badgeEmpty',
+      'md-commands/io-error': 'badgeIoError',
+      'md-commands/invalid-file': 'badgeInvalidFile',
+    };
+
     const MESSAGES = {
       zh: {
         nav: '命令库',
         title: 'MD 命令库',
-        intro: '把常用提示词存成 /命令。可在此处编辑（保存在本插件的配置里），也可以把 Markdown 文件放进命令目录（文件名 = 命令名）。',
-        fileHint: 'Markdown 文件（.md/.markdown）：正文即提示词；可选 frontmatter（--- 围栏）设置 description: 与 input-hint:。正文改动执行时即生效；新增/删除文件由监听自动发现。',
+        intro: '把常用提示词存成 /命令。命令以 Markdown 文件保存在全局命令目录或项目命令目录：文件名（去扩展名）= 命令名，正文 = 提示词；项目命令覆盖同名全局命令。',
+        fileHint: 'Markdown 文件（.md/.markdown）：正文即提示词；可选 frontmatter（--- 围栏）设置 description: 与 input-hint:。保存或修改文件后，宿主按自己的扫描节奏自动生效。',
         paramHint: '参数写法：{{input}} = 整段剩余输入；{{名称}} = 从 key=value 参数取值（/命令 lang=zh 你好 → {{lang}} 为 zh，剩余文字归 {{input}}；含空格的值用引号：key="a b"）；{{名称|默认值}} = 未提供时用默认值；\\{{名称}} = 原样输出花括号。正文写了命名 {{参数}} 时输入先按 key=value 提取（此时 $ 系列也读取提取后的剩余输入）；只写 {{input}} 或不写占位符时输入保持原文。$ARGUMENTS（整段输入）与 $1/$2（第 1/2 个词，引号内算一词）继续可用；正文没有任何输入槽时，剩余输入自动追加到末尾。',
         usageHint: '输入 “/命令名 参数” 后按回车执行。若输入 “/” 后自动补全菜单未弹出，直接输入完整命令名按回车。',
         dirTitle: '命令目录',
@@ -64,20 +89,19 @@ window.__ModuleLoader__.load({
         projectDirTitle: '项目命令目录',
         projectDirHint: '相对项目根（会话工作目录向上查找 .git，找不到时为工作目录）。默认 .dsh/commands；留空 = 禁用项目命令。项目命令仅在该项目的会话中可见，并覆盖同名全局命令。',
         intervalTitle: '重扫间隔（秒）',
-        intervalHint: '0 = 仅依赖文件监听；设置页保存的命令最迟在该间隔后生效。',
+        intervalHint: '0 = 仅依赖文件监听；修改目录、上限或项目目录后最迟在该间隔内生效。',
         maxFileTitle: '单文件大小上限（KB）',
-        maxFileHint: '超过上限的 .md/.markdown 文件会被跳过；0 = 不限制。设置页命令不受此限。',
-        commandsTitle: '设置在命令库里的命令',
-        commandsHint: '此处定义的命令优先于同名的 .md 文件。',
+        maxFileHint: '超过上限的 .md/.markdown 文件会被跳过；0 = 不限制。',
         add: '＋ 新建命令',
-        empty: '尚无命令，点击「新建命令」。',
-        name: '名称',
+        empty: '这个目录里还没有命令文件，点击「新建命令」创建一个。',
+        name: '命令名',
         description: '描述',
         inputHintLabel: '参数提示',
-        content: '内容（提示词）',
+        content: '正文（提示词）',
         contentPlaceholder: '提示词正文，可使用 {{input}}、{{名称|默认值}}、$ARGUMENTS、$1 等占位符',
         remove: '删除',
         save: '保存',
+        saving: '保存中…',
         saved: '已保存，命令随即生效。',
         loading: '读取配置…',
         missing: '未找到本插件的配置行（可能尚未安装或未启用）。',
@@ -86,8 +110,7 @@ window.__ModuleLoader__.load({
         conflict: '配置在别处被修改过，已重新加载最新值，请确认后再保存。',
         nameInvalid: '命令名须以小写字母开头，只能使用 a-z、0-9、- 和 _（最长 64 字符）；不支持中文、大写或其他符号。',
         namePlaceholder: '例如 review、fix-test',
-        nameDuplicate: '命令名重复。',
-        count: '条命令',
+        count: '个文件',
         readOnly: '当前部署不允许写入配置，页面只读。',
         sidebarTitle: '侧栏入口',
         sidebarHint: '开启后，左侧栏导航显示「COMMAND 管理」入口（位于「记忆系统」之后）。点击入口在主区域打开命令管理面板；开关即时生效。',
@@ -99,17 +122,73 @@ window.__ModuleLoader__.load({
         tabCommands: '命令',
         tabDirs: '目录与扫描',
         tabUsage: '使用说明',
-        searchPlaceholder: '搜索命令名或描述…',
-        searchEmpty: '没有匹配的命令。',
+        searchPlaceholder: '搜索命令名、文件名或描述…',
+        searchEmpty: '没有匹配的命令文件。',
         backToList: '返回列表',
         editTitle: '编辑命令',
+        editTitleNew: '新建命令',
         untitled: '未命名',
+        scopeGlobal: '全局命令',
+        scopeProject: '项目命令',
+        globalDirLabel: '全局目录',
+        projectDirLabel: '项目目录',
+        followCurrent: '跟随当前会话',
+        manualProject: '手动选择项目',
+        pickProject: '选择项目…',
+        refresh: '刷新',
+        loadingCommands: '读取命令文件…',
+        commandsError: '读取命令文件失败',
+        commandsHint: '列表直接来自命令目录中的 .md/.markdown 文件；同名时项目命令覆盖全局命令。',
+        globalDirMissing: '目录尚未创建（保存时会自动创建）',
+        projectDisabled: '项目命令目录已在「目录与扫描」中禁用（留空）。',
+        followNoSession: '当前没有可跟随的会话（请打开一个本地会话，或改为手动选择项目）。',
+        followNoRoot: '当前会话没有可用的项目根（远程会话或缺少工作目录）。',
+        projectNotChosen: '尚未选择项目。',
+        manualStale: '所选项目已不在活动会话中，请重新选择。',
+        fileNamePreview: '将保存为',
+        frontmatterHint: '保存时写入 frontmatter（description / input-hint）与正文；正文即提示词。',
+        emptyBody: '正文不能为空。',
+        nameDuplicateFile: '同目录已存在同名命令文件，请换一个命令名或先删除那个文件：',
+        savedFile: '已保存：',
+        deleted: '已删除：',
+        readError: '读取文件失败',
+        deleteError: '删除失败',
+        deleteConfirmHint: '删除后不可恢复。',
+        confirmDelete: '确认删除',
+        deleting: '删除中…',
+        cancel: '取消',
+        edit: '编辑',
+        badgeRegistered: '已注册',
+        badgeInvalidName: '文件名不合法',
+        badgeInvalidFile: '不是普通文件',
+        badgeOverLimit: '超出大小上限',
+        badgeEmpty: '正文为空',
+        badgeIoError: '读取失败',
+        badgeUnknown: '未注册',
+        badgeOverridden: '被项目覆盖',
+        badgeProjectWins: '项目优先',
+        badgeDuplicate: '同目录重复',
+        overriddenHint: '项目目录存在同名有效命令，全局这条不会生效。',
+        projectWinsHint: '覆盖全局同名命令。',
+        duplicateHint: '同一目录存在多个同名命令文件，只会注册其中一个。',
+        editUnavailable: '该文件无法编辑（文件名不合法、超过大小上限或读取失败）。',
+        deleteUnavailable: '该文件名不合法，无法通过面板删除。',
+        renameOldFailed: '新文件已写入，但删除旧文件失败',
+        errInvalidName: '命令名不合法',
+        errInvalidScope: '作用域不可用',
+        errNotFound: '文件不存在',
+        errOverLimit: '超出单文件大小上限',
+        errInvalidFile: '不是普通文件',
+        errEmpty: '正文为空',
+        errIoError: '读写失败',
+        errUnavailable: '连接服务不可用',
+        unknownError: '未知错误',
       },
       en: {
         nav: 'Command Library',
         title: 'MD Command Library',
-        intro: 'Save reusable prompts as /commands. Edit them here (stored in the plugin config) or drop Markdown files (.md/.markdown) into the commands directory — the file name is the command name.',
-        fileHint: 'Markdown files: the body is the prompt; optional frontmatter (--- fences) may set description: and input-hint:. Body edits take effect immediately at invocation; added/removed files are discovered automatically.',
+        intro: 'Save reusable prompts as /commands. Commands live as Markdown files in the global commands directory or a project commands directory: the file name (without extension) is the command name and the body is the prompt; project commands override same-named global commands.',
+        fileHint: 'Markdown files (.md/.markdown): the body is the prompt; optional frontmatter (--- fences) may set description: and input-hint:. Saved or changed files take effect on the host’s own rescan cadence.',
         paramHint: 'Parameters: {{input}} = the whole remaining input; {{name}} = value of a key=value token (/cmd lang=zh hello → {{lang}} is zh, the rest goes to {{input}}; quote values containing spaces: key="a b"); {{name|default}} uses the default when missing; \\{{name}} stays literal. Once the body declares any named {{param}}, the input is parsed as key=value pairs first (the $ family then reads the extracted remainder too); with only {{input}} or no placeholder the input stays verbatim. $ARGUMENTS (whole input) and $1/$2 (first/second word, quoted segments count as one) keep working; with no input slot at all, the remaining input is appended to the body.',
         usageHint: 'Type “/command-name args” and press Enter. If the autocomplete menu does not open after “/”, type the full name and press Enter.',
         dirTitle: 'Commands directory',
@@ -117,20 +196,19 @@ window.__ModuleLoader__.load({
         projectDirTitle: 'Project commands directory',
         projectDirHint: 'Relative to the project root (the session working directory, or its nearest ancestor with .git). Default .dsh/commands; empty disables project commands. Project commands are visible only in sessions of that project and override same-named global commands.',
         intervalTitle: 'Rescan interval (seconds)',
-        intervalHint: '0 = rely on the file watcher only; commands saved here take effect within this interval.',
+        intervalHint: '0 = rely on the file watcher only; directory, limit or project-directory changes take effect within this interval.',
         maxFileTitle: 'Max file size (KB)',
-        maxFileHint: 'Larger .md/.markdown files are skipped; 0 = unlimited. Commands defined in settings are not subject to this limit.',
-        commandsTitle: 'Commands defined in settings',
-        commandsHint: 'Commands defined here win over same-named files.',
+        maxFileHint: 'Larger .md/.markdown files are skipped; 0 = unlimited.',
         add: '+ New command',
-        empty: 'No commands yet. Click “New command”.',
-        name: 'Name',
+        empty: 'No command files in this directory yet. Click “New command” to create one.',
+        name: 'Command name',
         description: 'Description',
         inputHintLabel: 'Argument hint',
-        content: 'Content (prompt)',
+        content: 'Body (prompt)',
         contentPlaceholder: 'Prompt body; supports {{input}}, {{name|default}}, $ARGUMENTS, $1 placeholders',
         remove: 'Delete',
         save: 'Save',
+        saving: 'Saving…',
         saved: 'Saved. Commands take effect shortly.',
         loading: 'Loading settings…',
         missing: 'Plugin config row not found (not installed or not enabled?).',
@@ -139,8 +217,7 @@ window.__ModuleLoader__.load({
         conflict: 'The config changed elsewhere; the latest value was reloaded, please review and save again.',
         nameInvalid: 'Names must start with a lowercase letter and use only a-z, 0-9, "-" and "_" (max 64 chars); uppercase, Chinese and symbols are not allowed.',
         namePlaceholder: 'e.g. review, fix-test',
-        nameDuplicate: 'Duplicate command name.',
-        count: 'commands',
+        count: 'files',
         readOnly: 'This deployment does not allow writing configuration; the page is read-only.',
         sidebarTitle: 'Sidebar entry',
         sidebarHint: 'When on, the left sidebar shows a “Command Manager” entry (after Memory System). Clicking it opens the command manager panel in the main area; the switch applies immediately.',
@@ -152,11 +229,67 @@ window.__ModuleLoader__.load({
         tabCommands: 'Commands',
         tabDirs: 'Directories & scan',
         tabUsage: 'Usage',
-        searchPlaceholder: 'Search names or descriptions…',
-        searchEmpty: 'No matching commands.',
+        searchPlaceholder: 'Search command name, file name or description…',
+        searchEmpty: 'No matching command files.',
         backToList: 'Back to list',
         editTitle: 'Edit command',
-        untitled: 'Unnamed',
+        editTitleNew: 'New command',
+        untitled: 'Untitled',
+        scopeGlobal: 'Global commands',
+        scopeProject: 'Project commands',
+        globalDirLabel: 'Global directory',
+        projectDirLabel: 'Project directory',
+        followCurrent: 'Follow current session',
+        manualProject: 'Pick a project manually',
+        pickProject: 'Choose a project…',
+        refresh: 'Refresh',
+        loadingCommands: 'Loading command files…',
+        commandsError: 'Failed to load command files',
+        commandsHint: 'The list comes straight from .md/.markdown files in the command directory; same-named project commands override global ones.',
+        globalDirMissing: 'Directory not created yet (created when saving)',
+        projectDisabled: 'Project commands are disabled in “Directories & scan” (empty directory field).',
+        followNoSession: 'No current session to follow (open a local session, or pick a project manually).',
+        followNoRoot: 'The current session has no project root (remote session or missing working directory).',
+        projectNotChosen: 'No project selected yet.',
+        manualStale: 'The selected project is no longer among live sessions; pick another.',
+        fileNamePreview: 'Will save as',
+        frontmatterHint: 'Saving writes frontmatter (description / input-hint) plus the body; the body is the prompt.',
+        emptyBody: 'The prompt body cannot be empty.',
+        nameDuplicateFile: 'A command file with this name already exists in this directory:',
+        savedFile: 'Saved:',
+        deleted: 'Deleted:',
+        readError: 'Failed to read the file',
+        deleteError: 'Failed to delete',
+        deleteConfirmHint: 'This cannot be undone.',
+        confirmDelete: 'Delete',
+        deleting: 'Deleting…',
+        cancel: 'Cancel',
+        edit: 'Edit',
+        badgeRegistered: 'Registered',
+        badgeInvalidName: 'Invalid file name',
+        badgeInvalidFile: 'Not a regular file',
+        badgeOverLimit: 'Over size limit',
+        badgeEmpty: 'Empty body',
+        badgeIoError: 'Read failed',
+        badgeUnknown: 'Not registered',
+        badgeOverridden: 'Overridden by project',
+        badgeProjectWins: 'Project wins',
+        badgeDuplicate: 'Duplicate in folder',
+        overriddenHint: 'A valid project command has the same name, so this global one is not used.',
+        projectWinsHint: 'Overrides the same-named global command.',
+        duplicateHint: 'Several files in this directory share this command name; only one of them is registered.',
+        editUnavailable: 'This file cannot be edited (invalid file name, over the size limit, or unreadable).',
+        deleteUnavailable: 'This file name is invalid and cannot be deleted from the panel.',
+        renameOldFailed: 'The new file was written, but removing the old one failed',
+        errInvalidName: 'Invalid command name',
+        errInvalidScope: 'Scope unavailable',
+        errNotFound: 'File not found',
+        errOverLimit: 'File exceeds the size limit',
+        errInvalidFile: 'Not a regular file',
+        errEmpty: 'Body is empty',
+        errIoError: 'Read/write failed',
+        errUnavailable: 'Connection service unavailable',
+        unknownError: 'Unknown error',
       },
     };
 
@@ -165,8 +298,10 @@ window.__ModuleLoader__.load({
 .dshmdc_title { font-size: 17px; font-weight: 600; margin: 0 0 4px; }
 .dshmdc_intro { color: var(--dsw-alias-label-secondary); margin: 0 0 16px; }
 .dshmdc_card { border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); padding: 14px 16px; margin-bottom: 14px; }
-.dshmdc_cardHead { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.dshmdc_cardHead { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dshmdc_cardTitleRow { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .dshmdc_cardTitle { font-weight: 600; margin: 0; }
+.dshmdc_cardActions { display: flex; align-items: center; gap: 8px; flex: none; }
 .dshmdc_count { color: var(--dsw-alias-label-tertiary); font-size: 12px; }
 .dshmdc_hint { color: var(--dsw-alias-label-tertiary); font-size: 12px; margin: 2px 0 10px; }
 .dshmdc_row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
@@ -175,16 +310,15 @@ window.__ModuleLoader__.load({
 .dshmdc_input, .dshmdc_textarea { box-sizing: border-box; width: 100%; padding: 6px 9px; font: inherit; border-radius: var(--dsw-radius-sm); border: 1px solid var(--dsw-alias-border-l2); background: transparent; color: var(--dsw-alias-label-primary); }
 .dshmdc_input:disabled, .dshmdc_textarea:disabled { opacity: .55; }
 .dshmdc_textarea { min-height: 110px; resize: vertical; font-family: var(--ds-font-family-code); font-size: 13px; }
-.dshmdc_command { border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); padding: 12px; margin: 10px 0; }
-.dshmdc_commandHead { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
-.dshmdc_remove { margin-left: auto; }
 .dshmdc_button { padding: 6px 14px; font: inherit; cursor: pointer; border-radius: var(--dsw-radius-sm); border: 1px solid var(--dsw-alias-border-l2); background: transparent; color: var(--dsw-alias-label-primary); }
 .dshmdc_button:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
 .dshmdc_button:disabled { opacity: .45; cursor: default; }
 .dshmdc_buttonPrimary { font-weight: 600; }
-.dshmdc_footer { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.dshmdc_buttonDanger { color: var(--dsw-alias-state-error-primary); border-color: var(--dsw-alias-state-error-primary); }
+.dshmdc_footer { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
 .dshmdc_errorText { color: var(--dsw-alias-state-error-primary); font-size: 12px; }
 .dshmdc_okText { color: var(--dsw-alias-state-success-primary); font-size: 12px; }
+.dshmdc_notice { margin: 0 0 10px; }
 .dshmdc_readOnly { color: var(--dsw-alias-label-tertiary); font-size: 12px; margin-bottom: 10px; }
 .dshmdc_switchRow { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .dshmdc_switchText { min-width: 0; }
@@ -203,11 +337,32 @@ window.__ModuleLoader__.load({
 .dshmdc_tabActive { color: var(--dsw-alias-label-primary); font-weight: 600; border-bottom-color: var(--dsw-alias-state-business-primary); }
 .dshmdc_toolbar { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; }
 .dshmdc_search { flex: 1 1 240px; min-width: 0; width: auto; }
+.dshmdc_dirLine { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px; margin: 6px 0 4px; }
+.dshmdc_path { font-family: var(--ds-font-family-code); font-size: 12px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.dshmdc_scopeBar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin: 6px 0 4px; }
+.dshmdc_radio { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dsw-alias-label-secondary); cursor: pointer; }
+.dshmdc_radio input { margin: 0; accent-color: var(--dsw-alias-state-business-primary); }
+.dshmdc_select { padding: 5px 8px; font: inherit; font-size: 12px; max-width: 100%; border-radius: var(--dsw-radius-sm); border: 1px solid var(--dsw-alias-border-l2); background: transparent; color: var(--dsw-alias-label-primary); }
+.dshmdc_select:disabled { opacity: .5; }
 .dshmdc_list { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 2px; }
-.dshmdc_listRow { appearance: none; display: flex; align-items: baseline; gap: 12px; width: 100%; box-sizing: border-box; text-align: left; padding: 10px 12px; font: inherit; cursor: pointer; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm); background: transparent; color: var(--dsw-alias-label-primary); }
-.dshmdc_listRow:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
-.dshmdc_listName { flex: none; font-family: var(--ds-font-family-code); font-size: 13px; font-weight: 600; }
-.dshmdc_listDesc { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+.dshmdc_cmd { display: flex; align-items: flex-start; gap: 12px; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm); }
+.dshmdc_cmdMuted .dshmdc_cmdName, .dshmdc_cmdMuted .dshmdc_cmdDesc { color: var(--dsw-alias-label-tertiary); }
+.dshmdc_cmdMain { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.dshmdc_cmdTitle { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.dshmdc_cmdName { font-family: var(--ds-font-family-code); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.dshmdc_cmdFile { font-family: var(--ds-font-family-code); font-size: 11px; color: var(--dsw-alias-label-tertiary); overflow-wrap: anywhere; }
+.dshmdc_cmdDesc { font-size: 12px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.dshmdc_cmdMeta { font-size: 12px; color: var(--dsw-alias-label-tertiary); overflow-wrap: anywhere; }
+.dshmdc_cmdReason { font-size: 12px; color: var(--dsw-alias-label-tertiary); overflow-wrap: anywhere; }
+.dshmdc_cmdActions { flex: none; display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.dshmdc_cmdActions .dshmdc_button { padding: 4px 10px; font-size: 12px; }
+.dshmdc_confirmText { font-size: 12px; color: var(--dsw-alias-label-tertiary); }
+.dshmdc_badge { display: inline-flex; align-items: center; padding: 0 8px; border-radius: 999px; border: 1px solid transparent; font-size: 11px; line-height: 1.7; white-space: nowrap; }
+.dshmdc_badge_ok { color: var(--dsw-alias-state-success-primary); background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent); border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 35%, transparent); }
+.dshmdc_badge_warn { color: var(--dsw-alias-state-warn-primary); background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent); border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 35%, transparent); }
+.dshmdc_badge_err { color: var(--dsw-alias-state-error-primary); background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent); border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 35%, transparent); }
+.dshmdc_badge_accent { color: var(--dsw-alias-state-business-primary); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent); border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 35%, transparent); }
+.dshmdc_scopeTag { margin-left: auto; font-size: 12px; color: var(--dsw-alias-label-tertiary); white-space: nowrap; }
 .dshmdc_emptyState { color: var(--dsw-alias-label-tertiary); font-size: 13px; text-align: center; padding: 28px 12px; border: 1px dashed var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); margin-top: 4px; }
 .dshmdc_editHead { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
 .dshmdc_editTitle { font-weight: 600; }
@@ -236,6 +391,10 @@ window.__ModuleLoader__.load({
     // (dsh-commands src/index.ts COMMAND_NAME = /^[a-z][a-z0-9_-]*$/u). The web bundle cannot
     // import the host module, so this is a deliberate duplicate — keep all three in sync.
     const NAME_OK = /^[a-z][a-z0-9_-]{0,63}$/u; // {0,63} tail = 64-char cap incl. first char
+    const MAX_FILE_KB_DEFAULT = 1024; // Mirrors the index.js Config default.
+    const PROJECT_DIR_DEFAULT = '.dsh/commands'; // Mirrors the index.js Config default.
+    const FILE_EXT_RE = /\.(md|markdown)$/iu;
+
     function normalizeName(value) {
       let name = String(value ?? '').trim().replace(/^\/+/, '');
       try { name = name.normalize('NFC'); } catch (_noNormalize) { /* keep raw */ }
@@ -249,8 +408,6 @@ window.__ModuleLoader__.load({
       if (!Number.isFinite(parsed)) return 5;
       return Math.min(86400, Math.max(0, parsed));
     }
-    const MAX_FILE_KB_DEFAULT = 1024; // Mirrors the index.js Config default.
-    const PROJECT_DIR_DEFAULT = '.dsh/commands'; // Mirrors the index.js Config default.
     function parseKB(value) {
       const text = String(value ?? '').trim();
       if (text === '') return MAX_FILE_KB_DEFAULT;
@@ -258,64 +415,171 @@ window.__ModuleLoader__.load({
       if (!Number.isFinite(parsed)) return MAX_FILE_KB_DEFAULT;
       return Math.min(1048576, Math.max(0, parsed)); // Mirrors the Config schema bounds.
     }
-    function readCommands(value) {
-      if (!Array.isArray(value)) return [];
-      let seq = 0;
-      const nextRowId = () => `row-${Date.now().toString(36)}-${(seq += 1).toString(36)}`;
-      return value.map((entry) => ({
-        name: String(entry?.name ?? ''),
-        description: String(entry?.description ?? ''),
-        inputHint: String(entry?.inputHint ?? ''),
-        content: String(entry?.content ?? ''),
-        [ROW_ID]: nextRowId(),
-      }));
+    function extensionOf(fileName) {
+      return /\.markdown$/iu.test(String(fileName ?? '')) ? '.markdown' : '.md';
+    }
+    function nameFromFileName(fileName) {
+      return normalizeName(String(fileName ?? '').replace(FILE_EXT_RE, ''));
+    }
+    // Strips a leading frontmatter fence the same way index.js
+    // parseMarkdownCommand() does, so the editor holds only the prompt body that
+    // will be serialized back on save.
+    function stripFrontmatter(text) {
+      const raw = String(text ?? '');
+      const fence = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*\r?\n?/u.exec(raw);
+      return fence === null ? raw : raw.slice(fence[0].length);
+    }
+    // Frontmatter values are single-line: fold embedded line breaks to spaces.
+    function oneLine(value) {
+      return String(value ?? '').replace(/[\r\n]+/gu, ' ').trim();
+    }
+    // Serializes the form to the Markdown command format index.js parses:
+    // frontmatter (description / input-hint) followed by the prompt body. When
+    // no frontmatter field is set the text is just the body — unless the body
+    // itself starts with a fence, in which case an empty frontmatter fence is
+    // written so the body's own leading `---` is not mistaken for frontmatter.
+    function serializeCommandText({ description, inputHint, body }) {
+      const desc = oneLine(description);
+      const hint = oneLine(inputHint);
+      const prompt = String(body ?? '');
+      if (desc !== '' || hint !== '' || prompt.startsWith('---')) {
+        const lines = ['---'];
+        if (desc !== '') lines.push(`description: ${desc}`);
+        if (hint !== '') lines.push(`input-hint: ${hint}`);
+        if (desc === '') lines.push('description:');
+        if (hint === '') lines.push('input-hint:');
+        lines.push('---');
+        return `${lines.join('\n')}\n${prompt}`;
+      }
+      return prompt;
+    }
+    function joinDisplayPath(root, rel) {
+      const base = String(root ?? '').replace(/[\\/]+$/u, '');
+      const child = String(rel ?? '').replace(/^[\\/]+/u, '');
+      if (base === '') return child;
+      if (child === '') return base;
+      return `${base}/${child}`;
+    }
+    function formatBytes(bytes) {
+      const n = Number(bytes);
+      if (!Number.isFinite(n) || n < 0) return '';
+      if (n < 1024) return `${n} B`;
+      return `${(n / 1024).toFixed(1)} KB`;
     }
 
-    function CommandRow({ command, index, onChange, onRemove, tr, disabled }) {
-      const patch = (field) => (event) => onChange(index, { ...command, [field]: event.target.value });
-      // The list key lives on the parent map below; a `key` in this element's own
-      // props object would be ignored by React (and duplicate the same mistake).
-      return h('div', { className: 'dshmdc_command' },
-        h('div', { className: 'dshmdc_commandHead' },
-          h('label', { className: 'dshmdc_field' },
-            h('span', { className: 'dshmdc_label' }, tr('name')),
-            h('input', {
-              className: 'dshmdc_input',
-              value: command.name,
-              placeholder: tr('namePlaceholder'),
-              disabled,
-              onChange: patch('name'),
-            }),
-          ),
-          h('label', { className: 'dshmdc_field' },
-            h('span', { className: 'dshmdc_label' }, tr('description')),
-            h('input', { className: 'dshmdc_input', value: command.description, disabled, onChange: patch('description') }),
-          ),
-          h('label', { className: 'dshmdc_field' },
-            h('span', { className: 'dshmdc_label' }, tr('inputHintLabel')),
-            h('input', { className: 'dshmdc_input', value: command.inputHint, disabled, onChange: patch('inputHint') }),
-          ),
-          h('button', {
-            type: 'button',
-            className: 'dshmdc_button dshmdc_remove',
-            disabled,
-            onClick: () => onRemove(index),
-          }, tr('remove')),
-        ),
-        h('label', { className: 'dshmdc_field' },
-          h('span', { className: 'dshmdc_label' }, tr('content')),
-          h('textarea', {
-            className: 'dshmdc_textarea',
-            value: command.content,
-            placeholder: tr('contentPlaceholder'),
-            disabled,
-            onChange: patch('content'),
-          }),
-        ),
-      );
+    // --- RPC wrapper: the panel expects a plain promise that resolves to the
+    // service value or rejects with an Error carrying `code`/`message` taken
+    // from the RPC error envelope, so render code can localize it.
+    function createRpc(connection) {
+      return async function rpc(method, args) {
+        if (!connection || typeof connection.rpc?.call !== 'function') {
+          const error = new Error('connection unavailable');
+          error.code = 'gateway/unavailable';
+          throw error;
+        }
+        const result = await connection.rpc.call(
+          RPC_CHANNEL,
+          `${RPC_NAMESPACE}/${method}`,
+          { args: args ?? {} },
+        );
+        if (!result || result.ok !== true) {
+          const info = result && result.error ? result.error : {};
+          const error = new Error(String(info.message ?? 'RPC failed'));
+          error.code = String(info.code ?? '');
+          if (info.details !== undefined) error.details = info.details;
+          throw error;
+        }
+        return result.value;
+      };
+    }
+    function errorText(tr, error) {
+      const code = typeof error?.code === 'string' ? error.code : '';
+      const message = typeof error?.message === 'string' ? error.message.trim() : '';
+      const key = ERROR_TEXT[code];
+      if (key !== undefined) {
+        return message === '' ? tr(key) : `${tr(key)}：${message}`;
+      }
+      return message === '' ? tr('unknownError') : message;
     }
 
-    function CommandCard({ form, tr, view }) {
+    // --- current session (the one shown in the main view) ---------------------
+    // Mirrors dsh-client-ui-workspace's currentRowSessionId(): the session with
+    // a positive mainView retention count, walking subagent/side sessions up to
+    // their parent until a normal session is found.
+    function currentViewSessionId(state) {
+      if (!state || !state.byId) return null;
+      const rows = state.byId;
+      const ids = Array.isArray(state.ids) ? state.ids : Object.keys(rows);
+      const findRow = (id) => {
+        const row = rows[id];
+        return row && row.retainedBy && (row.retainedBy.mainView ?? 0) > 0 ? row : null;
+      };
+      let row = null;
+      for (const id of ids) {
+        row = findRow(id);
+        if (row !== null) break;
+      }
+      if (row === null) {
+        for (const id of Object.keys(rows)) {
+          row = findRow(id);
+          if (row !== null) break;
+        }
+      }
+      const seen = new Set();
+      while (row
+        && (row.origin === 'subagent' || row.origin === 'side')
+        && row.parentId !== undefined && row.parentId !== null
+        && !seen.has(row.id)) {
+        seen.add(row.id);
+        const parent = rows[row.parentId];
+        if (!parent) break;
+        row = parent;
+      }
+      return row ? row.id : null;
+    }
+    // Selector value: current view session id + the live session id list. The
+    // list part keeps a manual project selection honest when a session ends.
+    function selectSessionSignal(state) {
+      const viewId = currentViewSessionId(state);
+      const ids = state && Array.isArray(state.ids) ? state.ids.join(',') : '';
+      return `${viewId ?? ''}\u0000${ids}`;
+    }
+    function useSessionSignal(useSessions) {
+      if (typeof useSessions !== 'function') return '';
+      return useSessions(selectSessionSignal);
+    }
+    function resolveProjectRoot(meta, viewSessionId, mode, manualRoot) {
+      if (!meta || meta.projectCommandsDir === null || meta.projectCommandsDir === undefined) return null;
+      const sessions = Array.isArray(meta.sessions) ? meta.sessions : [];
+      const rootOf = (item) => (item && typeof item.projectRoot === 'string' && item.projectRoot !== ''
+        ? item.projectRoot
+        : null);
+      if (mode === 'manual') {
+        if (typeof manualRoot !== 'string' || manualRoot === '') return null;
+        const match = sessions.find((item) => item && item.projectRoot === manualRoot);
+        return match ? rootOf(match) : null;
+      }
+      const current = sessions.find((item) => item && item.sessionId === viewSessionId);
+      return rootOf(current);
+    }
+    function projectChoicesOf(meta, tr) {
+      const sessions = meta && Array.isArray(meta.sessions) ? meta.sessions : [];
+      const seen = new Set();
+      const out = [];
+      for (const item of sessions) {
+        if (!item || typeof item.projectRoot !== 'string' || item.projectRoot === '') continue;
+        if (seen.has(item.projectRoot)) continue;
+        seen.add(item.projectRoot);
+        const title = typeof item.title === 'string' && item.title.trim() !== '' ? item.title.trim() : tr('untitled');
+        const where = typeof item.workingDirectory === 'string' && item.workingDirectory !== ''
+          ? item.workingDirectory
+          : item.projectRoot;
+        out.push({ root: item.projectRoot, label: `${title} — ${where}` });
+      }
+      return out;
+    }
+
+    function CommandCard({ form, tr, rpc, view, useSessions }) {
       const inPanel = view === 'panel';
       // Panel view: the fixed head in CommandsPanel owns the h1; the card body
       // must not duplicate it. Config page keeps its own h2.
@@ -323,6 +587,14 @@ window.__ModuleLoader__.load({
       const titleText = inPanel ? tr('panelTitle') : tr('title');
       const [snap, setSnap] = useState(() => form.getSnapshot());
       useEffect(() => form.subscribe(() => setSnap(form.getSnapshot())), [form]);
+
+      // Current main-view session, read from the standard slot props (root
+      // scope slots receive useSessions from the host session service).
+      const sessionSignal = useSessionSignal(useSessions);
+      const separator = sessionSignal.indexOf('\u0000');
+      const viewSessionId = separator >= 0 ? sessionSignal.slice(0, separator) || null : null;
+      const liveIdsKey = separator >= 0 ? sessionSignal.slice(separator + 1) : '';
+
       const [draft, setDraft] = useState(null);
       const dirty = useRef(false);
       const [busy, setBusy] = useState(false);
@@ -330,20 +602,100 @@ window.__ModuleLoader__.load({
       const [switchBusy, setSwitchBusy] = useState(false);
       const [switchMessage, setSwitchMessage] = useState(null);
       const [activeTab, setActiveTab] = useState('commands');
-      const [editing, setEditing] = useState(null); // ROW_ID of the command open in the editor; null = list view.
       const [query, setQuery] = useState('');
+
+      // --- file-backed command browser state (per scope) -----------------------
+      const [meta, setMeta] = useState(null);
+      const [metaError, setMetaError] = useState(null);
+      const [globalList, setGlobalList] = useState(null);
+      const [globalError, setGlobalError] = useState(null);
+      const [projectList, setProjectList] = useState(null);
+      const [projectError, setProjectError] = useState(null);
+      const [loading, setLoading] = useState(true);
+      const [reloadSeq, setReloadSeq] = useState(0);
+      const [projectMode, setProjectMode] = useState('follow'); // 'follow' | 'manual'
+      const [manualRoot, setManualRoot] = useState('');
+      const [notice, setNotice] = useState(null);
+      const [editor, setEditor] = useState(null); // null | { ticket, mode, scope, original, name, description, inputHint, body, busy, message }
+      const [pendingDelete, setPendingDelete] = useState(null); // rowKey awaiting confirm
+      const [deletingKey, setDeletingKey] = useState(null);
+      const loadSeq = useRef(0);
+      const shownRootRef = useRef(null);
+      const shownGlobalRef = useRef(null);
+      const editorBusyRef = useRef(false);
 
       useEffect(() => {
         if (snap.status !== 'ready' || dirty.current) return;
         const value = snap.value ?? {};
         setDraft({
-          commands: readCommands(value.commands),
           dir: String(value.commandsDir ?? ''),
           projectDir: value.projectCommandsDir === undefined ? PROJECT_DIR_DEFAULT : String(value.projectCommandsDir ?? ''),
           interval: Number.isFinite(Number(value.scanIntervalSeconds)) ? Number(value.scanIntervalSeconds) : 5,
           maxFileKB: parseKB(value.maxFileSizeKB),
         });
       }, [snap]);
+
+      // Load sessions() + both scopes whenever the config, the current session,
+      // the live session list, the project selection or the refresh counter
+      // changes. A stale response (seq mismatch) is dropped.
+      useEffect(() => {
+        let cancelled = false;
+        const seq = (loadSeq.current += 1);
+        const alive = () => !cancelled && seq === loadSeq.current;
+        (async () => {
+          setLoading(true);
+          setMetaError(null);
+          setGlobalError(null);
+          setProjectError(null);
+          let info = null;
+          try {
+            info = await rpc('sessions');
+            if (!alive()) return;
+          } catch (error) {
+            if (!alive()) return;
+            setMeta(null);
+            setGlobalList(null);
+            setProjectList(null);
+            setMetaError(`${tr('loadError')}: ${errorText(tr, error)}`);
+            setLoading(false);
+            return;
+          }
+          setMeta(info);
+          const root = resolveProjectRoot(info, viewSessionId, projectMode, manualRoot);
+          if (shownGlobalRef.current !== info.globalDirectory) {
+            shownGlobalRef.current = info.globalDirectory;
+            setGlobalList(null);
+          }
+          if (shownRootRef.current !== root) {
+            shownRootRef.current = root;
+            setProjectList(null);
+          }
+          try {
+            const globalResult = await rpc('listCommands', { scope: { kind: 'global' } });
+            if (!alive()) return;
+            setGlobalList(globalResult);
+          } catch (error) {
+            if (!alive()) return;
+            setGlobalList(null);
+            setGlobalError(`${tr('commandsError')}: ${errorText(tr, error)}`);
+          }
+          if (root !== null) {
+            try {
+              const projectResult = await rpc('listCommands', {
+                scope: { kind: 'project', projectRoot: root },
+              });
+              if (!alive()) return;
+              setProjectList(projectResult);
+            } catch (error) {
+              if (!alive()) return;
+              setProjectList(null);
+              setProjectError(`${tr('commandsError')}: ${errorText(tr, error)}`);
+            }
+          }
+          if (alive()) setLoading(false);
+        })();
+        return () => { cancelled = true; };
+      }, [viewSessionId, liveIdsKey, projectMode, manualRoot, reloadSeq, tr, rpc]);
 
       // The host mounts this card on the bundle page with view:'page'; keep a
       // guard for any other view (the reference plugins do the same).
@@ -356,56 +708,19 @@ window.__ModuleLoader__.load({
         );
       }
 
-      const commands = draft.commands;
       const readOnly = snap.writable === false;
       const showEntry = !(snap.value && snap.value.showSidebarEntry === false);
-      const setCommands = (next) => {
-        dirty.current = true;
-        setMessage(null);
-        setDraft((current) => (current === null ? current : { ...current, commands: next }));
-      };
       const patchDraft = (field) => (event) => {
         dirty.current = true;
         setMessage(null);
         setDraft((current) => (current === null ? current : { ...current, [field]: event.target.value }));
       };
-      const addCommand = () => {
-        const row = { name: '', description: '', inputHint: '', content: '', [ROW_ID]: `row-new-${Date.now().toString(36)}` };
-        setCommands([...commands, row]);
-        setActiveTab('commands');
-        setQuery('');
-        setEditing(row[ROW_ID]); // New commands jump straight into the editor.
-      };
-      const updateCommand = (index, next) => setCommands(commands.map((entry, i) => (i === index ? next : entry)));
-      const removeCommand = (index) => setCommands(commands.filter((_entry, i) => i !== index));
-
-      const firstProblem = () => {
-        const seen = new Set();
-        for (const command of commands) {
-          const name = normalizeName(command.name);
-          if (!isUsableName(name)) return tr('nameInvalid');
-          if (seen.has(name)) return tr('nameDuplicate');
-          seen.add(name);
-        }
-        return null;
-      };
 
       const save = async () => {
-        const problem = firstProblem();
-        if (problem !== null) {
-          setMessage({ kind: 'error', text: problem });
-          return;
-        }
         setBusy(true);
         setMessage(null);
         try {
           const accepted = await form.mutate([
-            { op: 'set', path: ['commands'], value: commands.map((command) => ({
-              name: normalizeName(command.name),
-              description: String(command.description ?? '').trim(),
-              inputHint: String(command.inputHint ?? '').trim(),
-              content: String(command.content ?? ''),
-            })) },
             { op: 'set', path: ['commandsDir'], value: String(draft.dir ?? '').trim() },
             { op: 'set', path: ['projectCommandsDir'], value: String(draft.projectDir ?? '').trim() },
             { op: 'set', path: ['scanIntervalSeconds'], value: clampInterval(draft.interval) },
@@ -414,6 +729,7 @@ window.__ModuleLoader__.load({
           if (accepted) {
             dirty.current = false;
             setMessage({ kind: 'ok', text: tr('saved') });
+            setReloadSeq((value) => value + 1);
           } else {
             // The controller already reloaded the mirror; keep the user's draft
             // so they can review it against the freshly loaded value.
@@ -442,22 +758,452 @@ window.__ModuleLoader__.load({
         }
       };
 
-      // --- Tabbed layout, shared by the config page and the COMMAND panel.
-      // The save model is unchanged: one draft for the whole config and one
-      // mutate() that writes it all; the tabs only re-arrange the same fields. ---
-      const editingIndex = editing === null
-        ? -1
-        : commands.findIndex((entry) => entry[ROW_ID] === editing);
-      const editingCommand = editingIndex >= 0 ? commands[editingIndex] : null;
-      // Search filters list rows only (name + description, case-insensitive;
-      // a leading "/" is ignored so pasting "/review" still matches "review").
-      const needle = query.trim().replace(/^\/+/, '').toLowerCase();
-      const visibleRows = commands
-        .map((entry, index) => ({ entry, index }))
-        .filter(({ entry }) => needle === ''
-          || entry.name.toLowerCase().includes(needle)
-          || entry.description.toLowerCase().includes(needle));
+      // --- derived command-browser values -------------------------------------
+      const globalCommands = globalList && Array.isArray(globalList.commands) ? globalList.commands : [];
+      const projectCommands = projectList && Array.isArray(projectList.commands) ? projectList.commands : [];
+      const projectDirectoryEnabled = meta !== null
+        && meta.projectCommandsDir !== null && meta.projectCommandsDir !== undefined;
+      const sessions = meta && Array.isArray(meta.sessions) ? meta.sessions : [];
+      const currentSession = sessions.find((item) => item && item.sessionId === viewSessionId) ?? null;
+      const effectiveRoot = metaError === null
+        ? resolveProjectRoot(meta, viewSessionId, projectMode, manualRoot)
+        : null;
+      const projectChoices = projectChoicesOf(meta, tr);
+      const globalDir = meta && typeof meta.globalDirectory === 'string' && meta.globalDirectory !== ''
+        ? meta.globalDirectory
+        : (globalList && typeof globalList.directory === 'string' ? globalList.directory : '');
+      const projectDirGuess = effectiveRoot !== null && meta && typeof meta.projectCommandsDir === 'string'
+        ? joinDisplayPath(effectiveRoot, meta.projectCommandsDir)
+        : '';
+      const projectResolvedDir = projectList && typeof projectList.directory === 'string' && projectList.directory !== ''
+        ? projectList.directory
+        : projectDirGuess;
+      const globalDirMissing = meta !== null && meta.globalDirAvailable === false;
+      const projectActive = effectiveRoot !== null && projectList !== null && projectError === null;
 
+      let projectHint = null;
+      if (metaError === null) {
+        if (!projectDirectoryEnabled) {
+          projectHint = tr('projectDisabled');
+        } else if (effectiveRoot === null) {
+          if (projectMode === 'follow') {
+            if (viewSessionId === null) projectHint = tr('followNoSession');
+            else projectHint = tr('followNoRoot');
+          } else {
+            projectHint = manualRoot === '' ? tr('projectNotChosen') : tr('manualStale');
+          }
+        }
+      }
+
+      const validByName = (commands) => {
+        const map = new Map();
+        for (const command of commands) {
+          if (command.error !== null && command.error !== undefined) continue;
+          if (typeof command.name !== 'string' || command.name === '') continue;
+          map.set(command.name, (map.get(command.name) ?? 0) + 1);
+        }
+        return map;
+      };
+      const globalValidNames = validByName(globalCommands);
+      const projectValidNames = validByName(projectCommands);
+
+      const buildBadges = (command, scopeKind) => {
+        const badges = [];
+        if (command.error !== null && command.error !== undefined) {
+          badges.push({ tone: 'err', text: tr(ERROR_BADGE[command.error] ?? 'badgeUnknown') });
+          return badges;
+        }
+        const countIn = scopeKind === 'global' ? globalValidNames : projectValidNames;
+        const duplicate = typeof command.name === 'string' && (countIn.get(command.name) ?? 0) > 1;
+        if (scopeKind === 'global') {
+          const overridden = projectActive
+            && typeof command.name === 'string'
+            && (projectValidNames.get(command.name) ?? 0) > 0;
+          if (overridden) badges.push({ tone: 'warn', text: tr('badgeOverridden') });
+          else if (duplicate) badges.push({ tone: 'warn', text: tr('badgeDuplicate') });
+          else badges.push({ tone: 'ok', text: tr('badgeRegistered') });
+        } else {
+          if (duplicate) badges.push({ tone: 'warn', text: tr('badgeDuplicate') });
+          else badges.push({ tone: 'ok', text: tr('badgeRegistered') });
+          const overridesGlobal = typeof command.name === 'string'
+            && (globalValidNames.get(command.name) ?? 0) > 0;
+          if (overridesGlobal && !duplicate) badges.push({ tone: 'accent', text: tr('badgeProjectWins') });
+        }
+        return badges;
+      };
+      const rowReason = (command, scopeKind) => {
+        if (command.error !== null && command.error !== undefined) return command.message ?? null;
+        const countIn = scopeKind === 'global' ? globalValidNames : projectValidNames;
+        const duplicate = typeof command.name === 'string' && (countIn.get(command.name) ?? 0) > 1;
+        if (scopeKind === 'global') {
+          if (duplicate) return tr('duplicateHint');
+          const overridden = projectActive
+            && typeof command.name === 'string'
+            && (projectValidNames.get(command.name) ?? 0) > 0;
+          if (overridden) return tr('overriddenHint');
+          return null;
+        }
+        if (duplicate) return tr('duplicateHint');
+        if (typeof command.name === 'string' && (globalValidNames.get(command.name) ?? 0) > 0) {
+          return tr('projectWinsHint');
+        }
+        return null;
+      };
+
+      const editableError = (error) => error === null || error === undefined || error === 'md-commands/empty';
+      const canEditCommand = (command) => !readOnly
+        && typeof command.name === 'string' && command.name !== ''
+        && editableError(command.error);
+      const canDeleteCommand = (command) => !readOnly && command.error !== 'md-commands/invalid-name';
+      const rowKey = (scope, fileName) => `${scope.kind === 'project' ? `project:${scope.projectRoot}` : 'global'}|${fileName}`;
+
+      const bumpReload = () => setReloadSeq((value) => value + 1);
+
+      // --- create / edit / delete actions -------------------------------------
+      const openCreate = (scope, directory) => {
+        if (readOnly) return;
+        setNotice(null);
+        setPendingDelete(null);
+        setEditor({
+          ticket: {},
+          mode: 'create',
+          scope,
+          directory: directory ?? '',
+          original: null,
+          name: '',
+          description: '',
+          inputHint: '',
+          body: '',
+          busy: false,
+          message: null,
+        });
+      };
+
+      const openEdit = (scope, command) => {
+        if (readOnly) return;
+        if (!canEditCommand(command)) return;
+        const ticket = {};
+        const initialName = command.name !== '' && command.name !== null
+          ? command.name
+          : nameFromFileName(command.fileName);
+        setNotice(null);
+        setPendingDelete(null);
+        setEditor({
+          ticket,
+          mode: 'edit',
+          scope,
+          directory: scope.kind === 'project' ? projectResolvedDir : globalDir,
+          original: { fileName: command.fileName, ext: extensionOf(command.fileName) },
+          name: initialName,
+          description: '',
+          inputHint: '',
+          body: '',
+          busy: true,
+          message: null,
+        });
+        (async () => {
+          try {
+            const file = await rpc('readFile', { scope, fileName: command.fileName });
+            setEditor((current) => (current !== null && current.ticket === ticket
+              ? {
+                  ...current,
+                  name: initialName,
+                  description: String(file?.description ?? ''),
+                  inputHint: String(file?.inputHint ?? ''),
+                  body: stripFrontmatter(file?.text ?? ''),
+                  busy: false,
+                }
+              : current));
+          } catch (error) {
+            setEditor((current) => (current !== null && current.ticket === ticket ? null : current));
+            setNotice({ kind: 'error', text: `${tr('readError')}: ${errorText(tr, error)}` });
+            bumpReload();
+          }
+        })();
+      };
+
+      const closeEditor = () => {
+        if (editor !== null && editor.busy) return;
+        setEditor(null);
+      };
+
+      const saveEditor = async () => {
+        const ed = editor;
+        if (ed === null || ed.busy || readOnly || editorBusyRef.current) return;
+        const name = normalizeName(ed.name);
+        if (!isUsableName(name)) {
+          setEditor((current) => (current !== null && current.ticket === ed.ticket
+            ? { ...current, message: { kind: 'error', text: tr('nameInvalid') } }
+            : current));
+          return;
+        }
+        if (String(ed.body ?? '').trim() === '') {
+          setEditor((current) => (current !== null && current.ticket === ed.ticket
+            ? { ...current, message: { kind: 'error', text: tr('emptyBody') } }
+            : current));
+          return;
+        }
+        const extended = ed.mode === 'edit' && ed.original !== null ? ed.original.ext : '.md';
+        const fileName = name + extended;
+        const text = serializeCommandText({
+          description: ed.description,
+          inputHint: ed.inputHint,
+          body: ed.body,
+        });
+        editorBusyRef.current = true;
+        setEditor((current) => (current !== null && current.ticket === ed.ticket
+          ? { ...current, busy: true, message: null }
+          : current));
+        try {
+          // Re-list the target scope first: a file created elsewhere since the
+          // list was loaded (or the editor's own rename target) must not be
+          // silently overwritten.
+          const fresh = await rpc('listCommands', { scope: ed.scope });
+          const existing = fresh && Array.isArray(fresh.commands) ? fresh.commands : [];
+          const conflictFile = existing.some((item) => item && item.fileName === fileName);
+          const sameFile = ed.mode === 'edit' && ed.original !== null && ed.original.fileName === fileName;
+          if (conflictFile && !sameFile) {
+            setEditor((current) => (current !== null && current.ticket === ed.ticket
+              ? { ...current, busy: false, message: { kind: 'error', text: `${tr('nameDuplicateFile')} ${fileName}` } }
+              : current));
+            return;
+          }
+          await rpc('writeFile', { scope: ed.scope, fileName, text });
+          if (ed.mode === 'edit' && ed.original !== null && ed.original.fileName !== fileName) {
+            try {
+              await rpc('deleteFile', { scope: ed.scope, fileName: ed.original.fileName });
+            } catch (error) {
+              setEditor((current) => (current !== null && current.ticket === ed.ticket ? null : current));
+              setNotice({ kind: 'error', text: `${tr('renameOldFailed')}: ${errorText(tr, error)}` });
+              bumpReload();
+              return;
+            }
+          }
+          setEditor((current) => (current !== null && current.ticket === ed.ticket ? null : current));
+          setNotice({ kind: 'ok', text: `${tr('savedFile')} ${fileName}` });
+          bumpReload();
+        } catch (error) {
+          setEditor((current) => (current !== null && current.ticket === ed.ticket
+            ? { ...current, busy: false, message: { kind: 'error', text: `${tr('saveError')}: ${errorText(tr, error)}` } }
+            : current));
+        } finally {
+          editorBusyRef.current = false;
+        }
+      };
+
+      const askDelete = (scope, command) => {
+        if (!canDeleteCommand(command)) return;
+        setNotice(null);
+        setPendingDelete(rowKey(scope, command.fileName));
+      };
+      const confirmDelete = async (scope, command) => {
+        const key = rowKey(scope, command.fileName);
+        if (deletingKey !== null) return;
+        setDeletingKey(key);
+        try {
+          await rpc('deleteFile', { scope, fileName: command.fileName });
+          setPendingDelete((current) => (current === key ? null : current));
+          setNotice({ kind: 'ok', text: `${tr('deleted')} ${command.fileName}` });
+          bumpReload();
+        } catch (error) {
+          setPendingDelete((current) => (current === key ? null : current));
+          setNotice({ kind: 'error', text: `${tr('deleteError')}: ${errorText(tr, error)}` });
+          bumpReload();
+        } finally {
+          setDeletingKey(null);
+        }
+      };
+
+      // --- search over both scopes --------------------------------------------
+      const needle = query.trim().replace(/^\/+/, '').toLowerCase();
+      const matchesQuery = (command) => {
+        if (needle === '') return true;
+        const hay = [
+          command.name ?? '',
+          command.fileName ?? '',
+          command.description ?? '',
+          command.inputHint ?? '',
+        ].join('\n').toLowerCase();
+        return hay.includes(needle);
+      };
+      const visibleGlobal = globalCommands.filter(matchesQuery);
+      const visibleProject = projectCommands.filter(matchesQuery);
+
+      const renderRow = (scope, command, scopeKind) => {
+        const key = rowKey(scope, command.fileName);
+        const badges = buildBadges(command, scopeKind);
+        const reason = rowReason(command, scopeKind);
+        const pending = pendingDelete === key;
+        const deleting = deletingKey === key;
+        const muted = command.error !== null && command.error !== undefined;
+        const editable = canEditCommand(command);
+        const deletable = canDeleteCommand(command);
+        const nameLabel = typeof command.name === 'string' && command.name !== ''
+          ? `/${command.name}`
+          : command.fileName;
+        const sizeLabel = formatBytes(command.sizeBytes);
+        return h('div', {
+          key,
+          className: `dshmdc_cmd${muted ? ' dshmdc_cmdMuted' : ''}`,
+        },
+          h('div', { className: 'dshmdc_cmdMain' },
+            h('div', { className: 'dshmdc_cmdTitle' },
+              h('span', { className: 'dshmdc_cmdName' }, nameLabel),
+              badges.map((item, index) => h('span', {
+                key: `${item.tone}:${item.text}:${index}`,
+                className: `dshmdc_badge dshmdc_badge_${item.tone}`,
+              }, item.text)),
+            ),
+            h('div', { className: 'dshmdc_cmdFile' },
+              sizeLabel === '' ? command.fileName : `${command.fileName} · ${sizeLabel}`),
+            command.description !== null && command.description !== undefined && command.description !== ''
+              ? h('div', { className: 'dshmdc_cmdDesc' }, command.description)
+              : null,
+            command.inputHint !== null && command.inputHint !== undefined && command.inputHint !== ''
+              ? h('div', { className: 'dshmdc_cmdMeta' }, `${tr('inputHintLabel')}: ${command.inputHint}`)
+              : null,
+            reason !== null ? h('div', { className: 'dshmdc_cmdReason' }, reason) : null,
+          ),
+          h('div', { className: 'dshmdc_cmdActions' },
+            pending
+              ? [
+                  h('span', { key: 'confirm-text', className: 'dshmdc_confirmText' }, tr('deleteConfirmHint')),
+                  h('button', {
+                    key: 'confirm',
+                    type: 'button',
+                    className: 'dshmdc_button dshmdc_buttonDanger',
+                    disabled: deleting,
+                    onClick: () => confirmDelete(scope, command),
+                  }, deleting ? tr('deleting') : tr('confirmDelete')),
+                  h('button', {
+                    key: 'cancel',
+                    type: 'button',
+                    className: 'dshmdc_button',
+                    disabled: deleting,
+                    onClick: () => setPendingDelete(null),
+                  }, tr('cancel')),
+                ]
+              : [
+                  h('button', {
+                    key: 'edit',
+                    type: 'button',
+                    className: 'dshmdc_button',
+                    disabled: !editable,
+                    title: editable ? undefined : tr('editUnavailable'),
+                    onClick: () => openEdit(scope, command),
+                  }, tr('edit')),
+                  h('button', {
+                    key: 'delete',
+                    type: 'button',
+                    className: 'dshmdc_button',
+                    disabled: !deletable,
+                    title: deletable ? undefined : tr('deleteUnavailable'),
+                    onClick: () => askDelete(scope, command),
+                  }, tr('remove')),
+                ],
+          ),
+        );
+      };
+
+      const renderListBody = (list, visible, error, scope, scopeKind) => {
+        if (error !== null) return h('div', { className: 'dshmdc_errorText', role: 'alert' }, error);
+        if (list === null) {
+          return h('div', { className: 'dshmdc_emptyState' }, loading ? tr('loadingCommands') : tr('commandsError'));
+        }
+        const commands = Array.isArray(list.commands) ? list.commands : [];
+        if (commands.length === 0) return h('div', { className: 'dshmdc_emptyState' }, tr('empty'));
+        if (visible.length === 0) return h('div', { className: 'dshmdc_emptyState' }, tr('searchEmpty'));
+        return h('div', { className: 'dshmdc_list' },
+          visible.map((command) => renderRow(scope, command, scopeKind)));
+      };
+
+      // --- editor view --------------------------------------------------------
+      const renderEditor = () => {
+        const ed = editor;
+        const extended = ed.mode === 'edit' && ed.original !== null ? ed.original.ext : '.md';
+        const normalizedName = normalizeName(ed.name);
+        const fileName = normalizedName === '' ? '' : normalizedName + extended;
+        const targetPath = joinDisplayPath(ed.directory, fileName);
+        const disabled = readOnly || ed.busy;
+        const ticket = ed.ticket;
+        const patch = (field) => (event) => {
+          const value = event.target.value;
+          setEditor((current) => (current !== null && current.ticket === ticket
+            ? { ...current, [field]: value, message: null }
+            : current));
+        };
+        const field = (label, control) => h('label', { className: 'dshmdc_field' },
+          h('span', { className: 'dshmdc_label' }, label),
+          control,
+        );
+        return h('div', { className: 'dshmdc_card' },
+          h('div', { className: 'dshmdc_editHead' },
+            h('button', {
+              type: 'button',
+              className: 'dshmdc_button',
+              disabled: ed.busy,
+              onClick: closeEditor,
+            }, tr('backToList')),
+            h('div', { className: 'dshmdc_editTitle' }, ed.mode === 'create' ? tr('editTitleNew') : tr('editTitle')),
+            h('span', { className: 'dshmdc_scopeTag' },
+              ed.scope.kind === 'project' ? tr('scopeProject') : tr('scopeGlobal')),
+          ),
+          h('div', { className: 'dshmdc_hint' }, tr('frontmatterHint')),
+          h('div', { className: 'dshmdc_row' },
+            field(tr('name'), h('input', {
+              className: 'dshmdc_input',
+              value: ed.name,
+              placeholder: tr('namePlaceholder'),
+              disabled,
+              onChange: patch('name'),
+            })),
+            field(tr('description'), h('input', {
+              className: 'dshmdc_input',
+              value: ed.description,
+              disabled,
+              onChange: patch('description'),
+            })),
+            field(tr('inputHintLabel'), h('input', {
+              className: 'dshmdc_input',
+              value: ed.inputHint,
+              disabled,
+              onChange: patch('inputHint'),
+            })),
+          ),
+          h('div', { className: 'dshmdc_hint' },
+            `${tr('fileNamePreview')}: ${targetPath !== '' ? targetPath : (fileName || '—')}`),
+          h('label', { className: 'dshmdc_field' },
+            h('span', { className: 'dshmdc_label' }, tr('content')),
+            h('textarea', {
+              className: 'dshmdc_textarea',
+              value: ed.body,
+              placeholder: tr('contentPlaceholder'),
+              disabled,
+              onChange: patch('body'),
+            }),
+          ),
+          h('div', { className: 'dshmdc_footer' },
+            h('button', {
+              type: 'button',
+              className: 'dshmdc_button dshmdc_buttonPrimary',
+              disabled,
+              onClick: saveEditor,
+            }, ed.busy ? tr('saving') : tr('save')),
+            h('button', {
+              type: 'button',
+              className: 'dshmdc_button',
+              disabled: ed.busy,
+              onClick: closeEditor,
+            }, tr('cancel')),
+            ed.message === null ? null : h('span', {
+              className: ed.message.kind === 'ok' ? 'dshmdc_okText' : 'dshmdc_errorText',
+              role: ed.message.kind === 'ok' ? 'status' : 'alert',
+            }, ed.message.text),
+          ),
+        );
+      };
+
+      // --- tabs ---------------------------------------------------------------
       const footer = () => h('div', { className: 'dshmdc_footer' },
         h('button', {
           type: 'button',
@@ -471,71 +1217,144 @@ window.__ModuleLoader__.load({
         }, message.text),
       );
 
-      const commandsTab = editingCommand !== null
-        ? h('div', { className: 'dshmdc_card' },
-            h('div', { className: 'dshmdc_editHead' },
-              h('button', {
-                type: 'button',
-                className: 'dshmdc_button',
-                onClick: () => setEditing(null),
-              }, tr('backToList')),
-              h('div', { className: 'dshmdc_editTitle' }, tr('editTitle')),
-            ),
-            h(CommandRow, {
-              // ?? index is unreachable in practice — every row carries a ROW_ID from
-              // load or add — kept only as a defensive fallback.
-              key: editingCommand[ROW_ID] ?? editingIndex,
-              command: editingCommand,
-              index: editingIndex,
-              onChange: updateCommand,
-              onRemove: (index) => {
-                removeCommand(index);
-                setEditing(null);
-              },
-              tr,
-              disabled: readOnly,
+      const noticeNode = notice === null ? null : h('div', {
+        className: `dshmdc_notice ${notice.kind === 'ok' ? 'dshmdc_okText' : 'dshmdc_errorText'}`,
+        role: notice.kind === 'ok' ? 'status' : 'alert',
+      }, notice.text);
+
+      const toolbar = h('div', { className: 'dshmdc_toolbar' },
+        h('input', {
+          className: 'dshmdc_input dshmdc_search',
+          type: 'search',
+          value: query,
+          placeholder: tr('searchPlaceholder'),
+          onChange: (event) => setQuery(event.target.value),
+        }),
+      );
+
+      const globalCard = h('div', { className: 'dshmdc_card' },
+        h('div', { className: 'dshmdc_cardHead' },
+          h('div', { className: 'dshmdc_cardTitleRow' },
+            h('div', { className: 'dshmdc_cardTitle' }, tr('scopeGlobal')),
+            h('span', { className: 'dshmdc_count' }, `${globalCommands.length} ${tr('count')}`),
+            globalDirMissing
+              ? h('span', { className: 'dshmdc_badge dshmdc_badge_warn' }, tr('globalDirMissing'))
+              : null,
+          ),
+          h('div', { className: 'dshmdc_cardActions' },
+            h('button', {
+              type: 'button',
+              className: 'dshmdc_button',
+              disabled: loading,
+              onClick: () => bumpReload(),
+            }, tr('refresh')),
+            h('button', {
+              type: 'button',
+              className: 'dshmdc_button',
+              disabled: readOnly || meta === null,
+              onClick: () => openCreate({ kind: 'global' }, globalDir),
+            }, tr('add')),
+          ),
+        ),
+        h('div', { className: 'dshmdc_dirLine' },
+          h('span', { className: 'dshmdc_label' }, `${tr('globalDirLabel')}: `),
+          h('code', { className: 'dshmdc_path' }, globalDir !== '' ? globalDir : '—'),
+        ),
+        h('div', { className: 'dshmdc_hint' }, tr('commandsHint')),
+        renderListBody(globalList, visibleGlobal, globalError, { kind: 'global' }, 'global'),
+      );
+
+      const projectCard = h('div', { className: 'dshmdc_card' },
+        h('div', { className: 'dshmdc_cardHead' },
+          h('div', { className: 'dshmdc_cardTitleRow' },
+            h('div', { className: 'dshmdc_cardTitle' }, tr('scopeProject')),
+            projectList === null
+              ? null
+              : h('span', { className: 'dshmdc_count' }, `${projectCommands.length} ${tr('count')}`),
+          ),
+          h('div', { className: 'dshmdc_cardActions' },
+            h('button', {
+              type: 'button',
+              className: 'dshmdc_button',
+              disabled: readOnly || effectiveRoot === null,
+              onClick: () => openCreate({ kind: 'project', projectRoot: effectiveRoot }, projectResolvedDir),
+            }, tr('add')),
+          ),
+        ),
+        h('div', { className: 'dshmdc_scopeBar' },
+          h('label', { className: 'dshmdc_radio' },
+            h('input', {
+              type: 'radio',
+              name: 'dshmdc-project-mode',
+              checked: projectMode === 'follow',
+              onChange: () => setProjectMode('follow'),
             }),
-            footer(),
-          )
-        : h('div', { className: 'dshmdc_card' },
-            h('div', { className: 'dshmdc_cardHead' },
-              h('div', { className: 'dshmdc_cardTitle' }, tr('commandsTitle')),
-              h('span', { className: 'dshmdc_count' }, `${commands.length} ${tr('count')}`),
+            h('span', null, tr('followCurrent')),
+          ),
+          h('label', { className: 'dshmdc_radio' },
+            h('input', {
+              type: 'radio',
+              name: 'dshmdc-project-mode',
+              checked: projectMode === 'manual',
+              onChange: () => {
+                if (projectMode !== 'manual') {
+                  const fallback = (currentSession && currentSession.projectRoot)
+                    || (projectChoices[0] && projectChoices[0].root)
+                    || '';
+                  setManualRoot((current) => (current !== '' ? current : fallback));
+                }
+                setProjectMode('manual');
+              },
+            }),
+            h('span', null, tr('manualProject')),
+          ),
+          h('select', {
+            className: 'dshmdc_select',
+            'aria-label': tr('pickProject'),
+            value: manualRoot,
+            disabled: projectMode !== 'manual' || projectChoices.length === 0,
+            onChange: (event) => setManualRoot(event.target.value),
+          },
+            h('option', { value: '' }, tr('pickProject')),
+            projectChoices.map((choice) => h('option', { key: choice.root, value: choice.root }, choice.label)),
+          ),
+        ),
+        h('div', { className: 'dshmdc_dirLine' },
+          h('span', { className: 'dshmdc_label' }, `${tr('projectDirLabel')}: `),
+          h('code', { className: 'dshmdc_path' },
+            effectiveRoot !== null ? (projectResolvedDir !== '' ? projectResolvedDir : '—') : '—'),
+        ),
+        effectiveRoot === null && projectHint !== null
+          ? h('div', { className: 'dshmdc_hint' }, projectHint)
+          : null,
+        effectiveRoot === null
+          ? null
+          : renderListBody(
+              projectList,
+              visibleProject,
+              projectError,
+              { kind: 'project', projectRoot: effectiveRoot },
+              'project',
             ),
-            h('div', { className: 'dshmdc_hint' }, tr('commandsHint')),
-            h('div', { className: 'dshmdc_toolbar' },
-              h('input', {
-                className: 'dshmdc_input dshmdc_search',
-                type: 'search',
-                value: query,
-                placeholder: tr('searchPlaceholder'),
-                disabled: readOnly || commands.length === 0,
-                onChange: (event) => setQuery(event.target.value),
-              }),
-              h('button', {
-                type: 'button',
-                className: 'dshmdc_button',
-                disabled: readOnly,
-                onClick: addCommand,
-              }, tr('add')),
-            ),
-            commands.length === 0
-              ? h('div', { className: 'dshmdc_emptyState' }, tr('empty'))
-              : visibleRows.length === 0
-                ? h('div', { className: 'dshmdc_emptyState' }, tr('searchEmpty'))
-                : h('div', { className: 'dshmdc_list' },
-                    visibleRows.map(({ entry, index }) => h('button', {
-                      key: entry[ROW_ID] ?? index,
-                      type: 'button',
-                      className: 'dshmdc_listRow',
-                      onClick: () => setEditing(entry[ROW_ID]),
-                    },
-                      h('span', { className: 'dshmdc_listName' }, `/${entry.name || tr('untitled')}`),
-                      h('span', { className: 'dshmdc_listDesc' }, entry.description),
-                    )),
-                  ),
-            footer(),
-          );
+      );
+
+      const commandsTab = editor !== null
+        ? renderEditor()
+        : metaError !== null
+          ? h('div', null,
+              noticeNode,
+              h('div', { className: 'dshmdc_card' },
+                h('div', { className: 'dshmdc_errorText', role: 'alert' }, metaError),
+                h('div', { className: 'dshmdc_footer' },
+                  h('button', {
+                    type: 'button',
+                    className: 'dshmdc_button',
+                    onClick: () => bumpReload(),
+                  }, tr('refresh')),
+                ),
+              ),
+            )
+          : h('div', null, noticeNode, toolbar, globalCard, projectCard);
 
       const dirsTab = h('div', null,
         h('div', { className: 'dshmdc_card' },
@@ -601,6 +1420,9 @@ window.__ModuleLoader__.load({
               }),
             ),
           ),
+          globalDir !== ''
+            ? h('div', { className: 'dshmdc_hint' }, `${tr('globalDirLabel')}: ${globalDir}`)
+            : null,
           h('div', { className: 'dshmdc_hint' }, tr('intervalHint')),
           h('div', { className: 'dshmdc_hint' }, tr('maxFileHint')),
           h('div', { className: 'dshmdc_row' },
@@ -667,7 +1489,7 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function CommandsPanel({ form, tr }) {
+    function CommandsPanel({ form, tr, rpc, useSessions }) {
       return h('section', { className: 'dshmdc_panel', 'aria-label': tr('panelTitle') },
         h('div', { className: 'dshmdc_panelHead' },
           h('div', { className: 'dshmdc_panelHeadInner' },
@@ -677,7 +1499,7 @@ window.__ModuleLoader__.load({
         ),
         h('div', { className: 'dshmdc_panelScroll' },
           h('div', { className: 'dshmdc_panelInner' },
-            h(CommandCard, { form, tr, view: 'panel' }),
+            h(CommandCard, { form, tr, rpc, view: 'panel', useSessions }),
           ),
         ),
       );
@@ -690,23 +1512,34 @@ window.__ModuleLoader__.load({
         'md-commands: dictionaries',
       );
       const t = ctx.locale.bind(NS);
+      // The connection service is injected (see the returned `inject` list);
+      // `ctx.get` keeps a missing connection from throwing at apply time.
+      const getConnection = () => {
+        try {
+          return typeof ctx.get === 'function' ? ctx.get('connection') : undefined;
+        } catch (_noConnection) {
+          return undefined;
+        }
+      };
+      const rpc = (method, args) => createRpc(getConnection())(method, args);
       ctx.effect(
         () => ctx.configForms.whileServed(ENTRY_CANDIDATES, (served) => {
           const ns = ENTRY_CANDIDATES.find((candidate) => served.has(candidate));
+          if (ns === undefined) return undefined;
           const form = ctx.configForms.get(ns);
           const disposeInject = ctx.slots.inject('plugins.bundle.config', () => {
             return ctx.slots.register({
               name: 'plugins.bundle.config',
               key: BUNDLE_KEY,
               locale: NS,
-              inject: () => ({ form, tr: t }),
+              inject: () => ({ form, tr: t, rpc }),
             }, CommandCard);
           });
           const disposePanel = ctx.slots.inject('main', () => ctx.slots.register({
             name: 'main',
             key: PANEL_ID,
             locale: NS,
-            inject: () => ({ form, tr: t }),
+            inject: () => ({ form, tr: t, rpc }),
           }, CommandsPanel));
           let disposeEntry = null;
           const syncEntry = () => {
@@ -754,6 +1587,6 @@ window.__ModuleLoader__.load({
       );
     }
 
-    return { inject: ['slots', 'locale', 'configForms'], apply };
+    return { inject: ['slots', 'locale', 'configForms', 'connection'], apply };
   },
 });

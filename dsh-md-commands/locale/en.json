@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "MD Command Library",
-    "description": "Markdown-defined slash commands from a global and project-level .dsh/commands directory, with a settings page and live file watching; names use lower-case ASCII (a-z, 0-9, -, _).",
+    "description": "Markdown-defined slash commands (lower-case ASCII names) from a global and project-level .dsh/commands directory with live file watching, plus a management panel that browses, creates, edits and deletes the command .md files directly.",
     "detail": "docs/DETAIL.md"
   }
 }

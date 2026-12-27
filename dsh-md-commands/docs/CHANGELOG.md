@@ -2,10 +2,24 @@
 
 （本文件不参与插件详情页渲染，仅作开发维护用版本历史。）
 
-## 未发布
+## 0.4.0（2026-12-27）
 
+破坏性变更——命令来源收敛为 Markdown 文件，设置页命令机制整体移除：
+
+- **移除配置命令来源**：插件不再读取配置里的 `commands` 数组，命令唯一来源为 `.md` 文件——全局 `<profile>/commands` 与项目 `.dsh/commands`（同名时项目覆盖全局）。设置卡片与「COMMAND 管理」面板不再提供命令表单编辑。
+- **移除预置 `/requirement` 命令**：`commands` schema（含 `PRESET_COMMANDS` 默认值）一并删除，`/requirement` 不再自动注册。
+- **面板改为命令文件管理**：「COMMAND 管理」面板直接列表 / 新建 / 编辑 / 删除全局命令目录与项目 `.dsh/commands` 里的 `.md` 文件，作用域跟随当前会话、可手动选择项目目录；非法文件名、超限、空内容等操作返回宿主的结构化错误而非静默跳过。
+- **新增宿主面板 RPC 服务**：注册 `mdCommands` RPC Service（`sessions` / `listCommands` / `readFile` / `writeFile` / `deleteFile`），供客户端面板跨会话管理命令文件；owner 会话免额外授权。
+- **修复项目命令注册缺陷**（0.3.7 起存在）：Agent 会话创建路径下 `registerCommand` 未声明 `commands` 服务注入，导致项目 `.md` 命令注册报错 `cannot get property "commands" without inject` 而静默失败；改为在 `commands` 注入的子 fiber 内注册，返回 `{dispose}` 兼容生命周期约定。已真机验证：会话创建后 `/hel` 建议列表出现项目命令并正确覆盖全局同名命令。
+- **配置项变化**：`commands` 键从 schema 删除；其余五键（`commandsDir` / `projectCommandsDir` / `scanIntervalSeconds` / `maxFileSizeKB` / `showSidebarEntry`）不变。
 - **开发工具**：`tools/verify-lifecycle.mjs` 不再写死本机 DSH 安装路径，改为自动定位（`DSH_INSTALL_DIR` 环境变量 > `npm root -g` > Windows/Unix 常见全局安装目录），定位失败时打印已尝试路径并指引设置 `DSH_INSTALL_DIR`；README 同步移除「换机需先改源码」提示。
-- **文档配图**：README 与 DETAIL.md 新增管理面板截图（命令列表 / 编辑命令 / 目录与扫描），存于 `dsh-md-commands/docs/images/`；截图已裁去宿主侧栏，不泄露本机 DSH 其他信息。
+- **文档配图**：README 与 DETAIL.md 保留管理面板截图（命令列表 / 编辑命令 / 目录与扫描），存于 `dsh-md-commands/docs/images/`；当前为 v0.3.x 表单界面，待真机 QA 后更新为 v0.4.0 文件管理界面。
+
+升级动作（0.3.x → 0.4.0）：
+
+1. 旧设置页命令不会迁移：在命令目录手动重建为 `.md` 文件（文件名 = 命令名，frontmatter `description:` / `input-hint:`，正文即命令内容）。
+2. 依赖 `/requirement` 的用户自建 `requirement.md`。
+3. `cordis.patch.yml` 遗留的 `commands` 键无需处理——插件不再读取，在设置页保存一次任意配置后自动消失。
 
 ## 0.3.7（2026-12-27）
 

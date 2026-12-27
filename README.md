@@ -5,31 +5,40 @@
   <a href="dsh-md-commands/docs/DETAIL.md"><img src="https://img.shields.io/badge/DSH-%5E0.3.0--rc.4-blue?style=flat-square" alt="DSH ^0.3.0-rc.4"></a>
 </p>
 
-把常用提示词存成斜杠命令（`/命令名`）的 DeepSeek Harness 插件。命令可以来自设置页、全局命令目录里的 Markdown 文件，或项目内 `.dsh/commands` 目录里的 Markdown 文件；支持参数占位符、命令附件、侧栏管理面板与文件监听即时生效。
+把常用提示词存成斜杠命令（`/命令名`）的 DeepSeek Harness 插件。命令以 Markdown 文件为唯一来源：全局命令目录与项目内 `.dsh/commands` 目录（同名时项目覆盖全局）；支持参数占位符、命令附件、侧栏「COMMAND 管理」面板（直接管理命令文件）与文件监听即时生效。
 
 ## 项目简介
 
 DSH（DeepSeek Harness）的斜杠命令注册表只接受小写 ASCII 命令名（`/^[a-z][a-z0-9_-]*$/`）。本插件把提示词模板管理成 `/命令`，省去每次重复输入长提示词的成本：
 
-- **设置页定义**：在插件设置卡片或侧栏「COMMAND 管理」面板里增删改命令，保存在插件配置中，优先于同名文件命令。
-- **Markdown 文件定义**：在命令目录里放 `.md` / `.markdown` 文件（文件名 = 命令名），适合随仓库版本化或跨 profile 复用。
+- **全局命令**：在全局命令目录（默认 `<profile>/commands`）里放 `.md` / `.markdown` 文件（文件名 = 命令名），对所有会话生效，适合跨项目复用。
 - **项目级命令**：在项目仓库放 `.dsh/commands/*.md`，仅该项目会话可见，同名时覆盖全局命令，无需改动用户级配置。
 
 适用于希望把「代码审阅」「需求分析」「翻译」等固定提示词沉淀为团队/个人命令库的 DSH 用户。
 
+## 从 0.3.x 升级（破坏性变更）
+
+0.4.0 移除了设置页命令机制，命令只来自 Markdown 文件：
+
+- 旧设置页创建的命令**不会自动迁移**，请在命令目录重建为 `.md` 文件（文件名 = 命令名，frontmatter 写 `description` / `input-hint`，正文即命令内容）。
+- 预置 `/requirement` 一并移除，需要时自建 `requirement.md`。
+- `cordis.patch.yml` 里遗留的 `commands` 键无害，无需手动清理。
+
+详见[变更记录](dsh-md-commands/docs/CHANGELOG.md)。
+
 ## 核心功能
 
-- **三种命令来源与优先级**：设置页配置（存在插件配置里，优先）> 全局 profile 命令目录（Markdown 文件）> 项目 `.dsh/commands`（仅该项目会话可见，同名覆盖全局命令）。
+- **两种命令来源与优先级**：全局 profile 命令目录（Markdown 文件）与项目 `.dsh/commands`（仅该项目会话可见）；同名时项目命令覆盖全局命令。
 - **参数占位符**：
   - `$ARGUMENTS` / `${ARGUMENTS}`：全部参数字符串（原样）。
   - `$1` … `$N`：按空白分词后的第 N 个词，单/双引号包住的段算一个词（如 `"a b" c` → `$1`=`a b`、`$2`=`c`），越界替换为空串。
   - `{{input}}`：整段剩余输入；`{{名称}}`：从 `key=value` 参数取值；`{{名称|默认值}}`：未提供时使用默认值；`\{{名称}}`：原样输出花括号。正文写了命名 `{{参数}}` 时，输入先按 `key=value` 提取（含空格的值用引号），此时 `$` 系列也读取提取后的剩余输入。
   - 正文中两种占位符都未出现且参数非空时，参数自动追加到正文末尾（空行分隔）。
-- **命令附件**：等待输入的命令（非空 `input-hint` / 设置页参数提示）接受输入框里附加的图片/文件，文字与附件可同时提交，也可只发附件；附件排在渲染后的提示词文本之前，作为同一条用户消息发给 Agent。立即执行的命令不接受附件（宿主会提示“不接受附件”）。
-- **设置页 Tab 管理界面**：设置卡片与侧栏面板共用同一组件，分为「命令 / 目录与扫描 / 使用说明」三个 Tab；命令列表支持按名称或描述搜索过滤（忽略前导 `/`），点击列表行进入编辑、可返回列表；整页保存一次写入。
-- **侧栏入口**：`showSidebarEntry`（默认开启）控制侧栏「COMMAND 管理」入口，显示在「记忆系统」之后，点击在主区域打开命令管理面板；关闭仅隐藏入口，设置卡片仍可用。
-- **文件监听即时生效**：目录监听（300 ms 防抖）与可配置重扫间隔（默认 5 秒，`0` = 仅依赖监听）覆盖新增/删除/结构变化；Markdown 正文在每次执行时从磁盘重读，改内容保存即生效；设置页字段均为 volatile，保存后无需重启插件。
-- **预置 `/requirement` 命令**：仅对从未保存过 `commands` 的 profile 生效；首次在设置页编辑或清空后，显式列表永久接管——预置命令与自建命令同地位，可编辑、可删除且删除不复活。
+- **命令附件**：等待输入的命令（非空 `input-hint`）接受输入框里附加的图片/文件，文字与附件可同时提交，也可只发附件；附件排在渲染后的提示词文本之前，作为同一条用户消息发给 Agent。立即执行的命令不接受附件（宿主会提示“不接受附件”）。
+- **「COMMAND 管理」面板**：直接管理全局命令目录与项目 `.dsh/commands` 里的 `.md` 文件——列表、新建、编辑、删除；作用域跟随当前会话（全局目录 + 当前会话的项目根），也可手动选择项目目录；非法文件名、超限、空内容等操作由宿主校验并返回结构化错误，不会静默丢弃。
+- **面板 RPC 服务**：宿主侧注册 `mdCommands` RPC Service（`sessions` / `listCommands` / `readFile` / `writeFile` / `deleteFile`），客户端面板跨会话读取与编辑命令文件；owner 会话免额外授权。
+- **侧栏入口**：`showSidebarEntry`（默认开启）控制侧栏「COMMAND 管理」入口，显示在「记忆系统」之后，点击在主区域打开命令管理面板；关闭仅隐藏入口，设置卡片仍可管理目录与扫描配置。
+- **文件监听即时生效**：目录监听（300 ms 防抖）与可配置重扫间隔（默认 5 秒，`0` = 仅依赖监听）覆盖新增/删除/结构变化；Markdown 正文在每次执行时从磁盘重读，改内容保存即生效；目录与扫描配置字段均为 volatile，保存后无需重启插件。
 - **健壮性细节**：`maxFileSizeKB`（默认 1024 KB，`0` = 不限）限制单文件大小；空内容（含仅有 frontmatter）文件不注册；不合规文件名/与内置命令撞名只告警一次，不刷屏；文件命令执行时若已被删除或超限，返回友好错误文本。
 
 ## 快速开始
@@ -69,7 +78,7 @@ install.bat web
 
 2. 编辑 `%USERPROFILE%\.dsh\profiles\<profile>\package.json`（或 `$DSH_HOME/profiles/<profile>/package.json`），在 `dsh.profile.bundles` 数组中加入本插件包名 `dsh-md-commands`。缺少这一步插件不会进入组合，命令目录也不会被扫描。
 3. 重启或重载该 profile；可用 `dsh --profile web --dump-config` 确认配置中出现本插件。
-4. 插件激活时会打印一行日志，例如 `[dsh-md-commands] 命令目录 <路径>…；本轮发现 N 个 Markdown 文件；项目命令目录 .dsh/commands…`。若提示“未设置 DSH_PROFILE_DIR，已回退到默认 profile”，请在 `commandsDir` 中显式填写命令目录。
+4. 插件激活时会打印一行日志，例如 `[dsh-md-commands] 命令目录 <路径>…；本轮发现 N 个 Markdown 文件；项目命令目录 .dsh/commands…；面板 RPC mdCommands 已挂载`。若提示“未设置 DSH_PROFILE_DIR，已回退到默认 profile”，请在 `commandsDir` 中显式填写命令目录。
 
 > 插件包也可以通过 `cordis.patch.yml` 的 insert 条目进入组合（与 `link:` 安装任选其一，但 `dsh.profile.bundles` 注册不能省）。
 
@@ -79,21 +88,21 @@ install.bat web
 
 ## 使用说明
 
-### 在设置页创建命令
+### 用「COMMAND 管理」面板管理命令文件
 
-打开插件详情页的设置卡片，或点击侧栏「COMMAND 管理」入口：
+0.4.0 起命令不再存放在插件配置里，面板直接管理命令目录里的 `.md` 文件。点击侧栏「COMMAND 管理」入口（或打开插件详情页设置卡片）：
 
-- **命令 Tab**：点击「新建命令」；每条命令可填 `名称 / 描述 / 参数提示 / 内容`，描述与参数提示留空时回退到内容 frontmatter 里的同名字段。参数提示回退后仍为空（或仅空格）时点击命令即执行；非空时点击后等待用户附加内容，并把该文本作为占位符显示。列表内重名会在保存时被前端校验拦下。点击列表行进入编辑，编辑页可返回列表。
-- **目录与扫描 Tab**：侧栏入口开关（即时生效）、全局命令目录、重扫间隔（秒）、单文件大小上限（KB）、项目命令目录。
-- **使用说明 Tab**：占位符写法与使用提示。
+- **命令文件列表**：列出全局命令目录与项目 `.dsh/commands` 里的命令文件（文件名、描述、参数提示、大小、修改时间）；作用域跟随当前会话（全局目录 + 当前会话的项目根），也可手动选择项目目录。
+- **新建 / 编辑 / 删除**：直接写盘 `.md` 文件，文件监听即时生效；非法文件名、超过大小上限、空内容、路径越界等操作返回宿主的结构化错误（`invalid-name` / `over-limit` / `empty` 等），不会静默丢弃。
+- **目录与扫描配置**：设置卡片保留全局命令目录、项目命令目录、重扫间隔、文件大小上限与侧栏入口开关的配置项。
 
-管理面板截图：
+管理面板截图（当前为 v0.3.x 表单界面，待真机 QA 后更新为 v0.4.0 文件管理界面）：
 
-![COMMAND 管理面板·命令 Tab：命令列表](dsh-md-commands/docs/images/command-list.png)
+![COMMAND 管理面板·命令文件列表](dsh-md-commands/docs/images/command-list.png)
 
-![COMMAND 管理面板·命令 Tab：编辑命令](dsh-md-commands/docs/images/command-edit.png)
+![COMMAND 管理面板·编辑命令文件](dsh-md-commands/docs/images/command-edit.png)
 
-![COMMAND 管理面板·目录与扫描 Tab](dsh-md-commands/docs/images/directories.png)
+![COMMAND 管理面板·目录与扫描配置](dsh-md-commands/docs/images/directories.png)
 
 ### 用 Markdown 文件定义命令
 
@@ -118,7 +127,6 @@ $ARGUMENTS
 ### 调用示例
 
 ```text
-/requirement 为登录页增加记住我选项
 /my-command lang=zh hello world      # 命名为 my-command 的命令，{{lang}} 取 zh
 /review "src/app.js" 重点关注 $1     # 配合上文 review.md 示例
 ```
@@ -127,7 +135,6 @@ $ARGUMENTS
 
 | 键 | 默认 | 说明 |
 | --- | --- | --- |
-| `commands` | 预置 `requirement` 一条 | 设置页定义的命令列表（优先于文件）。默认值仅对从未保存过该字段的 profile 生效 |
 | `commandsDir` | 空 | 全局命令目录；留空 = `DSH_PROFILE_DIR/commands`，环境变量缺失时回退 `DSH_HOME`（或 `~/.dsh`）下 `profiles/default/commands` |
 | `projectCommandsDir` | `.dsh/commands` | 项目命令目录，相对项目根解析；留空 = 禁用项目命令 |
 | `scanIntervalSeconds` | `5` | 重扫间隔秒数；`0` = 只依赖文件监听 |
@@ -140,7 +147,7 @@ $ARGUMENTS
 - 项目命令目录按本地文件系统读取；非本地执行宿主（远程/容器）的会话会跳过项目命令并打印一次提示。
 - 与内置命令撞名时注册失败，同一内容只告警一次；改名或改内容后会重新尝试并再次提示。
 - 文件命令执行时若文件已被删除/超限，返回错误文本而不是静默注入。
-- 前端设置卡片只展示/编辑全局命令；项目命令只读 Markdown 文件。
+- 「COMMAND 管理」面板只管理全局命令目录与项目 `.dsh/commands`；其他目录里的命令文件需自行维护。
 
 ## 开发与测试
 
@@ -154,7 +161,12 @@ node test/render-prompt.test.mjs
 
 # 附件回归测试：node:test，3 个用例（等待输入的注册声明、附件前置于提示词、纯附件不插入空文本块）
 node --test test/command-attachments.test.mjs
+
+# 面板 RPC 服务测试：node:test，12 个用例（sessions/listCommands/readFile/writeFile/deleteFile、防目录穿越与结构化错误、typert 契约）
+node --test test/panel-service.test.mjs
 ```
+
+测试请逐个文件运行：`node --test test/`（整目录）会因文件监听句柄保持事件循环而挂起。
 
 仓库根目录另有离线生命周期校验脚本（加载真实 `client.js` 与 DSH 宿主模块，校验侧栏入口开关的插槽注册/清理/重注册）：
 
@@ -170,8 +182,8 @@ node tools/verify-lifecycle.mjs
 .
 ├─ install.bat                         # Windows 安装脚本（link 安装 + 注册 bundle）
 ├─ dsh-md-commands/                    # 插件包
-│  ├─ index.js                         # 宿主侧：命令来源扫描、渲染、注册、文件监听
-│  ├─ client.js                        # Web 侧：设置卡片与侧栏「COMMAND 管理」面板
+│  ├─ index.js                         # 宿主侧：命令来源扫描、渲染、注册、文件监听、面板 RPC 服务
+│  ├─ client.js                        # Web 侧：侧栏「COMMAND 管理」面板（命令文件管理）与设置卡片
 │  ├─ cordis.patch.yml                 # bundle 配置插入行
 │  ├─ icon.svg                         # 插件图标
 │  ├─ locale/                          # zh.json / en.json
@@ -186,7 +198,7 @@ node tools/verify-lifecycle.mjs
 
 ## 文档
 
-- [完整使用说明](dsh-md-commands/docs/DETAIL.md)：命名规则、三种命令来源、参数占位符、附件、配置项与已知限制。
+- [完整使用说明](dsh-md-commands/docs/DETAIL.md)：命名规则、两种命令来源、参数占位符、附件、面板管理与已知限制。
 - [变更记录](dsh-md-commands/docs/CHANGELOG.md)：按版本号降序记录各版本变化。
 
 ## 许可证

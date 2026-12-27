@@ -277,8 +277,8 @@ const snapshotEntries = (slot) => {
 };
 
 assert(Array.isArray(pluginModule.inject)
-  && pluginModule.inject.join(',') === 'slots,locale,configForms',
-'plugin module declares inject faces [slots, locale, configForms]');
+  && pluginModule.inject.join(',') === 'slots,locale,configForms,connection',
+'plugin module declares inject faces [slots, locale, configForms, connection]');
 assert(typeof pluginModule.apply === 'function', 'plugin module exports apply(ctx)');
 
 // Start the plugin the way the host does: module apply inside an effect.
@@ -295,7 +295,7 @@ assert(snapshotEntries('main').length === 0, 'before serve: main slot empty');
 assert(snapshotEntries('sidebar.panellist').length === 0, 'before serve: sidebar empty');
 
 // 2) Host starts serving the plugin config (ready, switch default on).
-form.__setSnapshot({ status: 'ready', value: { commands: [], showSidebarEntry: true } });
+form.__setSnapshot({ status: 'ready', value: { showSidebarEntry: true } });
 serve(NS);
 await tick();
 

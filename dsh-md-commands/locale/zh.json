@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "MD 命令库",
-    "description": "用 Markdown 定义 /命令（小写 ASCII 命名），支持全局与项目级 .dsh/commands 目录，附设置页面与文件监听。",
+    "description": "用 Markdown 定义 /命令（小写 ASCII 命名），支持全局与项目级 .dsh/commands 目录与文件监听，并提供直管命令 .md 文件的管理面板（浏览/新建/编辑/删除）。",
     "detail": "docs/DETAIL.md"
   }
 }
