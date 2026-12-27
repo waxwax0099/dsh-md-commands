@@ -81,9 +81,32 @@ window.__ModuleLoader__.load({
         nav: '命令库',
         title: 'MD 命令库',
         intro: '把常用提示词存成 /命令。命令以 Markdown 文件保存在全局命令目录或项目命令目录：文件名（去扩展名）= 命令名，正文 = 提示词；项目命令覆盖同名全局命令。',
-        fileHint: 'Markdown 文件（.md/.markdown）：正文即提示词；可选 frontmatter（--- 围栏）设置 description: 与 input-hint:。保存或修改文件后，宿主按自己的扫描节奏自动生效。',
-        paramHint: '参数写法：{{input}} = 整段剩余输入；{{名称}} = 从 key=value 参数取值（/命令 lang=zh 你好 → {{lang}} 为 zh，剩余文字归 {{input}}；含空格的值用引号：key="a b"）；{{名称|默认值}} = 未提供时用默认值；\\{{名称}} = 原样输出花括号。正文写了命名 {{参数}} 时输入先按 key=value 提取（此时 $ 系列也读取提取后的剩余输入）；只写 {{input}} 或不写占位符时输入保持原文。$ARGUMENTS（整段输入）与 $1/$2（第 1/2 个词，引号内算一词）继续可用；正文没有任何输入槽时，剩余输入自动追加到末尾。',
-        usageHint: '输入 “/命令名 参数” 后按回车执行。若输入 “/” 后自动补全菜单未弹出，直接输入完整命令名按回车。',
+        usageFileTitle: '命令文件',
+        usageFile1: '命令即 Markdown 文件（`.md` / `.markdown`）：文件名（去扩展名）= 命令名，正文 = 提示词。',
+        usageFile2: '可选 frontmatter（`---` 围栏）：`description:` 设置命令描述，`input-hint:` 设置参数提示。',
+        usageFile3: '正文每次执行时从磁盘重读，改完保存立即生效；新增 / 删除 / 改名文件由文件监听与周期重扫自动发现。',
+        usageParamTitle: '参数占位符',
+        usageThSyntax: '写法',
+        usageThMeaning: '说明',
+        phInputCode: '{{input}}',
+        phInput: '整段剩余输入。',
+        phNamedCode: '{{名称}}',
+        phNamed: '从 key=value 参数取值：`/cmd lang=zh 你好` → `{{lang}}` 为 zh，剩余文字归 `{{input}}`；含空格的值加引号：`key="a b"`。',
+        phDefaultCode: '{{名称|默认值}}',
+        phDefault: '该参数未提供时使用默认值。',
+        phEscapeCode: '\\{{名称}}',
+        phEscape: '原样输出花括号（转义）。',
+        phArgsCode: '$ARGUMENTS / ${ARGUMENTS}',
+        phArgs: '整段原始输入，两种写法等价。',
+        phWordsCode: '$1、$2 …',
+        phWords: '第 1 / 2 个词；引号内算一个词。',
+        usageNote1: '正文出现命名 `{{参数}}` 时，输入先按 key=value 解析，剩余文字归 `{{input}}`（`$` 系列同样读取解析后的剩余输入）。',
+        usageNote2: '正文完全不含占位符且输入非空时，输入自动追加到正文末尾（空行分隔）。',
+        usageRunTitle: '执行方式',
+        usageRun1: '在输入框输入 `/命令名 参数` 后按回车执行。',
+        usageRun2: '输入 `/` 会弹出自动补全菜单；若未弹出，直接输入完整命令名按回车。',
+        usageExampleTitle: '示例',
+        usageExample: '正文（translate.md）\n把下面的内容翻译成 {{lang|en}}：\n{{input}}\n\n执行\n/translate lang=zh 你好，世界\n\n结果\n把下面的内容翻译成 zh：\n你好，世界',
         dirTitle: '命令目录',
         dirHint: '留空 = 默认（当前 profile 的 commands 目录）。',
         projectDirTitle: '项目命令目录',
@@ -188,9 +211,32 @@ window.__ModuleLoader__.load({
         nav: 'Command Library',
         title: 'MD Command Library',
         intro: 'Save reusable prompts as /commands. Commands live as Markdown files in the global commands directory or a project commands directory: the file name (without extension) is the command name and the body is the prompt; project commands override same-named global commands.',
-        fileHint: 'Markdown files (.md/.markdown): the body is the prompt; optional frontmatter (--- fences) may set description: and input-hint:. Saved or changed files take effect on the host’s own rescan cadence.',
-        paramHint: 'Parameters: {{input}} = the whole remaining input; {{name}} = value of a key=value token (/cmd lang=zh hello → {{lang}} is zh, the rest goes to {{input}}; quote values containing spaces: key="a b"); {{name|default}} uses the default when missing; \\{{name}} stays literal. Once the body declares any named {{param}}, the input is parsed as key=value pairs first (the $ family then reads the extracted remainder too); with only {{input}} or no placeholder the input stays verbatim. $ARGUMENTS (whole input) and $1/$2 (first/second word, quoted segments count as one) keep working; with no input slot at all, the remaining input is appended to the body.',
-        usageHint: 'Type “/command-name args” and press Enter. If the autocomplete menu does not open after “/”, type the full name and press Enter.',
+        usageFileTitle: 'Command files',
+        usageFile1: 'A command is a Markdown file (`.md` / `.markdown`): file name (without extension) = command name, body = prompt.',
+        usageFile2: 'Optional frontmatter (`---` fence): `description:` sets the command description, `input-hint:` sets the argument hint.',
+        usageFile3: 'The body is re-read from disk at every execution — saving applies immediately; added / removed / renamed files are picked up by the file watcher and the periodic rescan.',
+        usageParamTitle: 'Parameter placeholders',
+        usageThSyntax: 'Syntax',
+        usageThMeaning: 'Meaning',
+        phInputCode: '{{input}}',
+        phInput: 'The whole remaining input.',
+        phNamedCode: '{{name}}',
+        phNamed: 'Takes a key=value token: `/cmd lang=zh hello` → `{{lang}}` is zh and the rest goes to `{{input}}`; quote values with spaces: `key="a b"`.',
+        phDefaultCode: '{{name|default}}',
+        phDefault: 'Uses the default when the parameter is missing.',
+        phEscapeCode: '\\{{name}}',
+        phEscape: 'Outputs the braces literally (escape).',
+        phArgsCode: '$ARGUMENTS / ${ARGUMENTS}',
+        phArgs: 'The whole raw input; both spellings are equivalent.',
+        phWordsCode: '$1, $2 …',
+        phWords: 'The 1st / 2nd word; a quoted segment counts as one word.',
+        usageNote1: 'When the body declares a named `{{param}}`, the input is parsed as key=value pairs first and the remaining text goes to `{{input}}` (the `$` family reads the extracted remainder too).',
+        usageNote2: 'When the body contains no placeholder at all and the input is non-empty, the input is appended to the end of the body (separated by a blank line).',
+        usageRunTitle: 'Running a command',
+        usageRun1: 'Type `/command-name args` in the input box and press Enter.',
+        usageRun2: 'Typing `/` opens the autocomplete menu; if it does not appear, type the full command name and press Enter.',
+        usageExampleTitle: 'Example',
+        usageExample: 'Body (translate.md)\nTranslate the following into {{lang|en}}:\n{{input}}\n\nRun\n/translate lang=zh hello world\n\nResult\nTranslate the following into zh:\nhello world',
         dirTitle: 'Commands directory',
         dirHint: 'Empty = default (the commands directory of the current profile).',
         projectDirTitle: 'Project commands directory',
@@ -298,10 +344,14 @@ window.__ModuleLoader__.load({
 .dshmdc_title { font-size: 17px; font-weight: 600; margin: 0 0 4px; }
 .dshmdc_intro { color: var(--dsw-alias-label-secondary); margin: 0 0 16px; }
 .dshmdc_card { border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); padding: 14px 16px; margin-bottom: 14px; }
-.dshmdc_cardHead { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-.dshmdc_cardTitleRow { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.dshmdc_cardHead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border-radius: var(--dsw-radius-xs); background: var(--dsw-alias-bg-secondary); }
 .dshmdc_cardTitle { font-weight: 600; margin: 0; }
 .dshmdc_cardActions { display: flex; align-items: center; gap: 8px; flex: none; }
+.dshmdc_collapseToggle { appearance: none; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; flex: 1 1 auto; min-width: 0; padding: 4px 10px; margin: 0; font: inherit; text-align: left; background: transparent; border: none; color: inherit; cursor: pointer; }
+.dshmdc_collapseToggle:hover .dshmdc_chevron { color: var(--dsw-alias-label-primary); }
+.dshmdc_collapseToggle:focus-visible { outline: 1px solid var(--dsw-alias-state-business-primary); }
+.dshmdc_chevron { flex: none; display: inline-block; width: 1em; font-size: 11px; color: var(--dsw-alias-label-tertiary); transition: transform .15s ease; }
+.dshmdc_cardOpen .dshmdc_chevron { transform: rotate(90deg); }
 .dshmdc_count { color: var(--dsw-alias-label-tertiary); font-size: 12px; }
 .dshmdc_hint { color: var(--dsw-alias-label-tertiary); font-size: 12px; margin: 2px 0 10px; }
 .dshmdc_row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
@@ -373,6 +423,30 @@ window.__ModuleLoader__.load({
 .dshmdc_panelScroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
 .dshmdc_panelInner { box-sizing: border-box; width: 100%; max-width: calc(960px + 2*clamp(24px, 4vw, 48px)); margin: 0 auto; padding: 28px clamp(24px, 4vw, 48px) 48px; }
 .dshmdc_panelInner .dshmdc_page { max-width: 960px; padding: 0; }
+/* Panel is narrow: stack the placeholder table into chip-above-note rows
+   (thead hidden) so long nowrap chips cannot clip the note column. */
+.dshmdc_panelInner .dshmdc_usageTable thead { display: none; }
+.dshmdc_panelInner .dshmdc_usageTable, .dshmdc_panelInner .dshmdc_usageTable tbody, .dshmdc_panelInner .dshmdc_usageTable tr, .dshmdc_panelInner .dshmdc_usageTable td { display: block; }
+.dshmdc_panelInner .dshmdc_usageTable tr { padding: 8px 0; border-bottom: 1px solid var(--dsw-alias-border-l2); }
+.dshmdc_panelInner .dshmdc_usageTable tbody tr:last-child { border-bottom: none; }
+.dshmdc_panelInner .dshmdc_usageTable td { padding: 2px 0; border-bottom: none; }
+.dshmdc_panelInner .dshmdc_usageTable td:first-child { padding-bottom: 4px; }
+.dshmdc_usage { display: flex; flex-direction: column; gap: 20px; }
+.dshmdc_usageSection { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.dshmdc_usageTitle { position: relative; margin: 0; padding-left: 10px; font-size: 13px; font-weight: 600; color: var(--dsw-alias-label-primary); }
+.dshmdc_usageTitle::before { content: ''; position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 3px; height: 12px; border-radius: 2px; background: var(--dsw-alias-state-business-primary); }
+.dshmdc_usageList { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--dsw-alias-label-secondary); }
+.dshmdc_usageList li { position: relative; padding-left: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.dshmdc_usageList li::before { content: '·'; position: absolute; left: 4px; color: var(--dsw-alias-label-tertiary); }
+.dshmdc_code { font-family: var(--ds-font-family-code); font-size: 12px; padding: 1px 5px; border-radius: 4px; background: var(--dsw-alias-bg-secondary); border: 1px solid var(--dsw-alias-border-l2); color: var(--dsw-alias-label-primary); white-space: nowrap; }
+.dshmdc_usageTable { width: 100%; border-collapse: collapse; font-size: 12px; }
+.dshmdc_usageTable th { text-align: left; padding: 4px 10px 6px; border-bottom: 1px solid var(--dsw-alias-border-l2); font-size: 11px; font-weight: 600; color: var(--dsw-alias-label-tertiary); white-space: nowrap; }
+.dshmdc_usageTable td { padding: 7px 10px; border-bottom: 1px solid var(--dsw-alias-border-l2); vertical-align: top; color: var(--dsw-alias-label-secondary); line-height: 1.6; overflow-wrap: anywhere; }
+.dshmdc_usageTable td:first-child { white-space: nowrap; padding-right: 14px; }
+.dshmdc_usageTable tbody tr:last-child td { border-bottom: none; }
+.dshmdc_usageExampleWrap { display: flex; flex-direction: column; gap: 4px; }
+.dshmdc_usageExampleLabel { font-size: 12px; color: var(--dsw-alias-label-tertiary); }
+.dshmdc_usageExample { margin: 0; padding: 10px 12px; background: var(--dsw-alias-bg-secondary); border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm); font-family: var(--ds-font-family-code); font-size: 12px; line-height: 1.6; color: var(--dsw-alias-label-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
 .dshmdc_sideIcon { display: inline-flex; align-items: center; justify-content: center; }
 `;
 
@@ -385,6 +459,15 @@ window.__ModuleLoader__.load({
       tag.dataset.pluginCss = CSS_TAG;
       tag.textContent = STYLE;
       document.head.appendChild(tag);
+    }
+
+    // Render a hint string with `backtick` spans as inline code chips (usage tab).
+    function codeSpans(text) {
+      return String(text).split('`').map((part, index) => (
+        index % 2 === 1 && part !== ''
+          ? h('code', { key: index, className: 'dshmdc_code' }, part)
+          : part
+      ));
     }
 
     // --- command-name rules: mirror index.js AND the host registry's own gate
@@ -619,6 +702,7 @@ window.__ModuleLoader__.load({
       const [editor, setEditor] = useState(null); // null | { ticket, mode, scope, original, name, description, inputHint, body, busy, message }
       const [pendingDelete, setPendingDelete] = useState(null); // rowKey awaiting confirm
       const [deletingKey, setDeletingKey] = useState(null);
+      const [expanded, setExpanded] = useState({ global: false, project: false }); // default collapsed on every visit; not persisted
       const loadSeq = useRef(0);
       const shownRootRef = useRef(null);
       const shownGlobalRef = useRef(null);
@@ -1203,6 +1287,13 @@ window.__ModuleLoader__.load({
         );
       };
 
+      const searchActive = needle !== '';
+      const toggleExpanded = (key) => setExpanded((current) => ({ ...current, [key]: !current[key] }));
+      // While searching, a section with hits auto-expands; clearing the query
+      // returns every section to its manual (default collapsed) state.
+      const globalExpanded = searchActive ? (expanded.global || visibleGlobal.length > 0) : expanded.global;
+      const projectExpanded = searchActive ? (expanded.project || visibleProject.length > 0) : expanded.project;
+
       // --- tabs ---------------------------------------------------------------
       const footer = () => h('div', { className: 'dshmdc_footer' },
         h('button', {
@@ -1232,110 +1323,134 @@ window.__ModuleLoader__.load({
         }),
       );
 
-      const globalCard = h('div', { className: 'dshmdc_card' },
+      const globalCard = h('div', { className: `dshmdc_card${globalExpanded ? ' dshmdc_cardOpen' : ''}` },
         h('div', { className: 'dshmdc_cardHead' },
-          h('div', { className: 'dshmdc_cardTitleRow' },
+          h('button', {
+            type: 'button',
+            className: 'dshmdc_collapseToggle',
+            'aria-expanded': globalExpanded,
+            onClick: () => toggleExpanded('global'),
+          },
+            h('span', { className: 'dshmdc_chevron', 'aria-hidden': true }, '▸'),
             h('div', { className: 'dshmdc_cardTitle' }, tr('scopeGlobal')),
             h('span', { className: 'dshmdc_count' }, `${globalCommands.length} ${tr('count')}`),
             globalDirMissing
               ? h('span', { className: 'dshmdc_badge dshmdc_badge_warn' }, tr('globalDirMissing'))
               : null,
           ),
-          h('div', { className: 'dshmdc_cardActions' },
-            h('button', {
-              type: 'button',
-              className: 'dshmdc_button',
-              disabled: loading,
-              onClick: () => bumpReload(),
-            }, tr('refresh')),
-            h('button', {
-              type: 'button',
-              className: 'dshmdc_button',
-              disabled: readOnly || meta === null,
-              onClick: () => openCreate({ kind: 'global' }, globalDir),
-            }, tr('add')),
-          ),
+          globalExpanded
+            ? h('div', { className: 'dshmdc_cardActions' },
+                h('button', {
+                  type: 'button',
+                  className: 'dshmdc_button',
+                  disabled: loading,
+                  onClick: () => bumpReload(),
+                }, tr('refresh')),
+                h('button', {
+                  type: 'button',
+                  className: 'dshmdc_button',
+                  disabled: readOnly || meta === null,
+                  onClick: () => openCreate({ kind: 'global' }, globalDir),
+                }, tr('add')),
+              )
+            : null,
         ),
-        h('div', { className: 'dshmdc_dirLine' },
-          h('span', { className: 'dshmdc_label' }, `${tr('globalDirLabel')}: `),
-          h('code', { className: 'dshmdc_path' }, globalDir !== '' ? globalDir : '—'),
-        ),
-        h('div', { className: 'dshmdc_hint' }, tr('commandsHint')),
-        renderListBody(globalList, visibleGlobal, globalError, { kind: 'global' }, 'global'),
+        globalExpanded
+          ? [
+              h('div', { className: 'dshmdc_dirLine' },
+                h('span', { className: 'dshmdc_label' }, `${tr('globalDirLabel')}: `),
+                h('code', { className: 'dshmdc_path' }, globalDir !== '' ? globalDir : '—'),
+              ),
+              h('div', { className: 'dshmdc_hint' }, tr('commandsHint')),
+              renderListBody(globalList, visibleGlobal, globalError, { kind: 'global' }, 'global'),
+            ]
+          : null,
       );
 
-      const projectCard = h('div', { className: 'dshmdc_card' },
+      const projectCard = h('div', { className: `dshmdc_card${projectExpanded ? ' dshmdc_cardOpen' : ''}` },
         h('div', { className: 'dshmdc_cardHead' },
-          h('div', { className: 'dshmdc_cardTitleRow' },
+          h('button', {
+            type: 'button',
+            className: 'dshmdc_collapseToggle',
+            'aria-expanded': projectExpanded,
+            onClick: () => toggleExpanded('project'),
+          },
+            h('span', { className: 'dshmdc_chevron', 'aria-hidden': true }, '▸'),
             h('div', { className: 'dshmdc_cardTitle' }, tr('scopeProject')),
             projectList === null
               ? null
               : h('span', { className: 'dshmdc_count' }, `${projectCommands.length} ${tr('count')}`),
           ),
-          h('div', { className: 'dshmdc_cardActions' },
-            h('button', {
-              type: 'button',
-              className: 'dshmdc_button',
-              disabled: readOnly || effectiveRoot === null,
-              onClick: () => openCreate({ kind: 'project', projectRoot: effectiveRoot }, projectResolvedDir),
-            }, tr('add')),
-          ),
+          projectExpanded
+            ? h('div', { className: 'dshmdc_cardActions' },
+                h('button', {
+                  type: 'button',
+                  className: 'dshmdc_button',
+                  disabled: readOnly || effectiveRoot === null,
+                  onClick: () => openCreate({ kind: 'project', projectRoot: effectiveRoot }, projectResolvedDir),
+                }, tr('add')),
+              )
+            : null,
         ),
-        h('div', { className: 'dshmdc_scopeBar' },
-          h('label', { className: 'dshmdc_radio' },
-            h('input', {
-              type: 'radio',
-              name: 'dshmdc-project-mode',
-              checked: projectMode === 'follow',
-              onChange: () => setProjectMode('follow'),
-            }),
-            h('span', null, tr('followCurrent')),
-          ),
-          h('label', { className: 'dshmdc_radio' },
-            h('input', {
-              type: 'radio',
-              name: 'dshmdc-project-mode',
-              checked: projectMode === 'manual',
-              onChange: () => {
-                if (projectMode !== 'manual') {
-                  const fallback = (currentSession && currentSession.projectRoot)
-                    || (projectChoices[0] && projectChoices[0].root)
-                    || '';
-                  setManualRoot((current) => (current !== '' ? current : fallback));
-                }
-                setProjectMode('manual');
-              },
-            }),
-            h('span', null, tr('manualProject')),
-          ),
-          h('select', {
-            className: 'dshmdc_select',
-            'aria-label': tr('pickProject'),
-            value: manualRoot,
-            disabled: projectMode !== 'manual' || projectChoices.length === 0,
-            onChange: (event) => setManualRoot(event.target.value),
-          },
-            h('option', { value: '' }, tr('pickProject')),
-            projectChoices.map((choice) => h('option', { key: choice.root, value: choice.root }, choice.label)),
-          ),
-        ),
-        h('div', { className: 'dshmdc_dirLine' },
-          h('span', { className: 'dshmdc_label' }, `${tr('projectDirLabel')}: `),
-          h('code', { className: 'dshmdc_path' },
-            effectiveRoot !== null ? (projectResolvedDir !== '' ? projectResolvedDir : '—') : '—'),
-        ),
-        effectiveRoot === null && projectHint !== null
-          ? h('div', { className: 'dshmdc_hint' }, projectHint)
+        projectExpanded
+          ? [
+              h('div', { className: 'dshmdc_scopeBar' },
+                h('label', { className: 'dshmdc_radio' },
+                  h('input', {
+                    type: 'radio',
+                    name: 'dshmdc-project-mode',
+                    checked: projectMode === 'follow',
+                    onChange: () => setProjectMode('follow'),
+                  }),
+                  h('span', null, tr('followCurrent')),
+                ),
+                h('label', { className: 'dshmdc_radio' },
+                  h('input', {
+                    type: 'radio',
+                    name: 'dshmdc-project-mode',
+                    checked: projectMode === 'manual',
+                    onChange: () => {
+                      if (projectMode !== 'manual') {
+                        const fallback = (currentSession && currentSession.projectRoot)
+                          || (projectChoices[0] && projectChoices[0].root)
+                          || '';
+                        setManualRoot((current) => (current !== '' ? current : fallback));
+                      }
+                      setProjectMode('manual');
+                    },
+                  }),
+                  h('span', null, tr('manualProject')),
+                ),
+                h('select', {
+                  className: 'dshmdc_select',
+                  'aria-label': tr('pickProject'),
+                  value: manualRoot,
+                  disabled: projectMode !== 'manual' || projectChoices.length === 0,
+                  onChange: (event) => setManualRoot(event.target.value),
+                },
+                  h('option', { value: '' }, tr('pickProject')),
+                  projectChoices.map((choice) => h('option', { key: choice.root, value: choice.root }, choice.label)),
+                ),
+              ),
+              h('div', { className: 'dshmdc_dirLine' },
+                h('span', { className: 'dshmdc_label' }, `${tr('projectDirLabel')}: `),
+                h('code', { className: 'dshmdc_path' },
+                  effectiveRoot !== null ? (projectResolvedDir !== '' ? projectResolvedDir : '—') : '—'),
+              ),
+              effectiveRoot === null && projectHint !== null
+                ? h('div', { className: 'dshmdc_hint' }, projectHint)
+                : null,
+              effectiveRoot === null
+                ? null
+                : renderListBody(
+                    projectList,
+                    visibleProject,
+                    projectError,
+                    { kind: 'project', projectRoot: effectiveRoot },
+                    'project',
+                  ),
+            ]
           : null,
-        effectiveRoot === null
-          ? null
-          : renderListBody(
-              projectList,
-              visibleProject,
-              projectError,
-              { kind: 'project', projectRoot: effectiveRoot },
-              'project',
-            ),
       );
 
       const commandsTab = editor !== null
@@ -1442,10 +1557,45 @@ window.__ModuleLoader__.load({
         footer(),
       );
 
-      const usageTab = h('div', { className: 'dshmdc_card' },
-        h('div', { className: 'dshmdc_hint' }, tr('fileHint')),
-        h('div', { className: 'dshmdc_hint' }, tr('paramHint')),
-        h('div', { className: 'dshmdc_hint' }, tr('usageHint')),
+      const usageRow = (codeKey, descKey) => h('tr', { key: codeKey },
+        h('td', null, h('code', { className: 'dshmdc_code' }, tr(codeKey))),
+        h('td', null, codeSpans(tr(descKey))));
+      const usageList = (keys) => h('ul', { className: 'dshmdc_usageList' },
+        keys.map((key) => h('li', { key }, codeSpans(tr(key)))));
+      const usageSection = (titleKey, ...children) => h('section', { className: 'dshmdc_usageSection' },
+        h('h3', { className: 'dshmdc_usageTitle' }, tr(titleKey)),
+        ...children);
+
+      const usageTab = h('div', { className: 'dshmdc_card dshmdc_usage' },
+        usageSection('usageFileTitle',
+          usageList(['usageFile1', 'usageFile2', 'usageFile3']),
+        ),
+        usageSection('usageParamTitle',
+          h('table', { className: 'dshmdc_usageTable' },
+            h('thead', null,
+              h('tr', null,
+                h('th', { scope: 'col' }, tr('usageThSyntax')),
+                h('th', { scope: 'col' }, tr('usageThMeaning')),
+              ),
+            ),
+            h('tbody', null,
+              usageRow('phInputCode', 'phInput'),
+              usageRow('phNamedCode', 'phNamed'),
+              usageRow('phDefaultCode', 'phDefault'),
+              usageRow('phEscapeCode', 'phEscape'),
+              usageRow('phArgsCode', 'phArgs'),
+              usageRow('phWordsCode', 'phWords'),
+            ),
+          ),
+          usageList(['usageNote1', 'usageNote2']),
+        ),
+        usageSection('usageRunTitle',
+          usageList(['usageRun1', 'usageRun2']),
+          h('div', { className: 'dshmdc_usageExampleWrap' },
+            h('div', { className: 'dshmdc_usageExampleLabel' }, tr('usageExampleTitle')),
+            h('pre', { className: 'dshmdc_usageExample' }, tr('usageExample')),
+          ),
+        ),
       );
 
       const tabBodies = { commands: commandsTab, dirs: dirsTab, usage: usageTab };
