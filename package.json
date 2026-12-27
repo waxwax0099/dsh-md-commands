@@ -1,0 +1,15 @@
+{
+  "name": "dsh-md-commands-monorepo",
+  "version": "0.3.7",
+  "private": true,
+  "description": "Repository root for the dsh-md-commands plugin. The installable package lives in dsh-md-commands/; this root shim declares dsh.bundle so `dsh plugin add github:waxwax0099/dsh-md-commands` works without a #path: suffix.",
+  "license": "MIT",
+  "dependencies": {
+    "dsh-md-commands": "file:dsh-md-commands"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./dsh-md-commands/cordis.patch.yml"
+    }
+  }
+}
