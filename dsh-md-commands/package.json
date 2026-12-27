@@ -3,6 +3,8 @@
   "version": "0.3.7",
   "license": "MIT",
   "author": "wax",
+  "homepage": "https://github.com/waxwax0099/dsh-md-commands#readme",
+  "repository": "github:waxwax0099/dsh-md-commands",
   "description": "Markdown command library for DeepSeek Harness: lower-case ASCII /commands from the settings page, global profile commands dir, or project .dsh/commands, with live file watching.",
   "type": "module",
   "engines": {
