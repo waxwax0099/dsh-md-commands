@@ -5,7 +5,7 @@
 ## 安装与启用
 
 1. 把包放进工作区并用 `link:` 装进目标 profile（`package.json` 的 dependencies），或在 `cordis.patch.yml` 里 insert 本条目——两者任选其一即可让配置行存在。
-2. **在 profile 的 `package.json` → `dsh.profile.bundles` 数组中加入 `"@local/dsh-md-commands"`**（没有这一步插件不会进入组合，命令目录也不会被扫描）。
+2. **在 profile 的 `package.json` → `dsh.profile.bundles` 数组中加入 `"dsh-md-commands"`**（没有这一步插件不会进入组合，命令目录也不会被扫描）。
 3. 重启 / 重载该 profile 使其激活；可用 `dsh --profile <名> --dump-config` 确认配置里出现本插件。
 4. `package.json` 的 `engines.dsh` 声明兼容的宿主版本（当前为 `^0.3.0-rc.4`，下界照抄运行版本）。版本不满足时激活检查会拒绝加载——升级 DSH 后如被拒，请核对并下调/上调该范围。
 

@@ -22,7 +22,7 @@
 // text comes from the client locale service, and styles use the host theme
 // variables (--dsw-*) so the page follows light/dark themes.
 window.__ModuleLoader__.load({
-  id: '@local/dsh-md-commands',
+  id: 'dsh-md-commands',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
@@ -31,7 +31,7 @@ window.__ModuleLoader__.load({
     const NS = 'md-commands';
     // plugins.bundle.config is keyed by the bundle's package name; the Plugins
     // page renders the config section only for bundles that carry a registration.
-    const BUNDLE_KEY = '@local/dsh-md-commands';
+    const BUNDLE_KEY = 'dsh-md-commands';
     // The Host serves the plugin's config namespace under the patch-row id;
     // the candidate list also covers the entry-id and module-name spellings so
     // the page binds to whichever the describe mirror actually carries.
@@ -221,12 +221,12 @@ window.__ModuleLoader__.load({
 .dshmdc_sideIcon { display: inline-flex; align-items: center; justify-content: center; }
 `;
 
-    const CSS_TAG = '@local/dsh-md-commands/settings.css';
+    const CSS_TAG = 'dsh-md-commands/settings.css';
     function injectCss() {
       if (typeof document === 'undefined') return;
       if (document.querySelector(`style[data-plugin-css=${JSON.stringify(CSS_TAG)}]`) !== null) return;
       const tag = document.createElement('style');
-      tag.dataset.plugin = '@local/dsh-md-commands';
+      tag.dataset.plugin = 'dsh-md-commands';
       tag.dataset.pluginCss = CSS_TAG;
       tag.textContent = STYLE;
       document.head.appendChild(tag);

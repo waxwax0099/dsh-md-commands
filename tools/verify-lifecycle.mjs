@@ -1,4 +1,4 @@
-// Offline lifecycle harness for @local/dsh-md-commands client.js.
+// Offline lifecycle harness for dsh-md-commands client.js.
 // Loads the plugin's real client bundle plus the REAL host modules
 // (@deepseek-ai/cordis, @deepseek-ai/dsh-client-ui-slots/client,
 // @deepseek-ai/dsh-client-ui-renderer) inside a minimal window shim, provides
@@ -87,7 +87,7 @@ const requireShim = (spec) => {
 
 const rendererModule = modules.get('@deepseek-ai/dsh-client-ui-renderer')
   .factory(requireShim);
-const pluginModule = modules.get('@local/dsh-md-commands').factory(requireShim);
+const pluginModule = modules.get('dsh-md-commands').factory(requireShim);
 
 // ---------------------------------------------------------------------------
 // Build a real cordis context with the faces the plugin injects.
@@ -261,8 +261,8 @@ const configEntries = snapshotEntries('plugins.bundle.config');
 const sideEntries = snapshotEntries('sidebar.panellist');
 assert(mainEntries.length === 1 && mainEntries[0].key === 'md-commands',
   'served: main page registered (keyed md-commands)');
-assert(configEntries.length === 1 && configEntries[0].key === '@local/dsh-md-commands',
-  'served: settings card registered (keyed @local/dsh-md-commands)');
+assert(configEntries.length === 1 && configEntries[0].key === 'dsh-md-commands',
+  'served: settings card registered (keyed dsh-md-commands)');
 assert(sideEntries.length === 1
   && sideEntries[0].id === 'md-commands'
   && sideEntries[0].order === 40
