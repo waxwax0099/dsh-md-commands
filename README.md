@@ -2,7 +2,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="License: MIT"></a>
-  <a href="dsh-md-commands/docs/DETAIL.md"><img src="https://img.shields.io/badge/DSH-%5E0.3.0--rc.4-blue?style=flat-square" alt="DSH ^0.3.0-rc.4"></a>
+  <a href="dsh-md-commands/docs/DETAIL.md"><img src="https://img.shields.io/badge/DSH-%5E0.3.0--rc.4%20%7C%7C%20%5E0.4.0--rc.1-blue?style=flat-square" alt="DSH ^0.3.0-rc.4 || ^0.4.0-rc.1"></a>
 </p>
 
 把常用提示词存成斜杠命令（`/命令名`）的 DeepSeek Harness 插件。命令以 Markdown 文件为唯一来源：全局命令目录与项目内 `.dsh/commands` 目录（同名时项目覆盖全局）；支持参数占位符、命令附件、侧栏「COMMAND 管理」面板（直接管理命令文件）与文件监听即时生效。
@@ -47,7 +47,7 @@ DSH（DeepSeek Harness）的斜杠命令注册表只接受小写 ASCII 命令名
 
 - 已安装 DeepSeek Harness，且 `dsh` 命令可用。
 - 已安装 Node.js（`install.bat` 会检查 `node.exe`，并读取插件 `package.json`）。
-- 宿主版本兼容范围由 `dsh-md-commands/package.json` 声明：`engines.dsh ^0.3.0-rc.4`，peer 依赖 `>=0.3.0-rc.4 <0.4.0`。版本不满足时激活检查会拒绝加载。
+- 宿主版本兼容范围由 `dsh-md-commands/package.json` 声明：`engines.dsh ^0.3.0-rc.4 || ^0.4.0-rc.1`（0.3.x 与 0.4.x 含 0.4.0-rc.1），peer 依赖 `>=0.3.0-rc.4 <0.4.0 || >=0.4.0-rc.1 <0.5.0`。版本不满足时激活检查会拒绝加载。
 
 ### 一键安装（Windows）
 

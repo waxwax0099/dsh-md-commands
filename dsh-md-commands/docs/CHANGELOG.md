@@ -2,6 +2,10 @@
 
 （本文件不参与插件详情页渲染，仅作开发维护用版本历史。）
 
+## 0.4.6（2026-12-28）
+
+- **支持 DSH 0.4.0-rc.1**：放开宿主版本闸门——`engines.dsh` 由 `^0.3.0-rc.4` 改为 `^0.3.0-rc.4 || ^0.4.0-rc.1`，四个 optional 的 `@deepseek-ai/dsh-*` peer 依赖由 `>=0.3.0-rc.4 <0.4.0` 改为 `>=0.3.0-rc.4 <0.4.0 || >=0.4.0-rc.1 <0.5.0`。0.4.0-rc.1 此前在激活检查中被 `incompatible-version` 拒绝，仅因 SemVer 上界 `<0.4.0` 未包含 0.4.0-rc.1，插件代码未使用 0.4.0-alpha.1~alpha.3 升级指南中变更的 API（timer、agentLoop、agentCarrier、ctx.on 布尔选项、remote.* 等），实际兼容；宿主纳管后 PluginManager 已判定 enabled。README、DETAIL 与版本徽章同步更新。
+
 ## 0.4.5（2026-12-28）
 
 - **重新发布修复 npm 网站索引**：0.4.4 发布后 npm 官网包页未收录 README（注册表数据中 README 完整，属 npm 网站建索引丢副本的已知问题）；升版重发触发重建。包内容与 0.4.4 完全相同，仅版本号变化。
